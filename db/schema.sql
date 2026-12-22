@@ -104,3 +104,10 @@ CREATE TABLE IF NOT EXISTS orders (
   cancelled_at     timestamptz
 );
 CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, placed_at DESC);
+
+-- One row per chat message, for the hourly limit that protects the shared LLM quota.
+CREATE TABLE IF NOT EXISTS chat_turns (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_turns_user ON chat_turns(user_id, created_at);
