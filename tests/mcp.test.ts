@@ -39,6 +39,7 @@ describe('search', () => {
   it('falls back to the closest dishes, but not when the exact match is unsafe', async () => {
     const { call } = await session({ diet: 'veg' });
     expect(await call('search_restaurants', { query: 'paneer lasagne' })).toMatchObject({ exact_match: false, total_restaurants: 1 });
+    expect((await call('search_restaurants', { query: 'Dosa Corner' })).restaurants.map((r: any) => r.name)).toEqual(['Dosa Corner']);
     expect(await call('search_restaurants', { query: 'butter chicken' })).toMatchObject({ total_restaurants: 0, hidden_unsafe_dishes: 1 });
   });
   it('never shows unsafe dishes or restaurant descriptions', async () => {

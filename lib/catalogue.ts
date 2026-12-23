@@ -44,12 +44,24 @@ function restaurantView(restaurant: Restaurant, travel: number) {
   return { restaurant_id: id, name, cuisine, rating, is_open, open_hours, travel_minutes: travel };
 }
 
-/** Share of the query's words found in the dish or restaurant name. "biryanis" matches "Biryani". */
+const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => word.replace(/s$/, ''));
+
+/**
+ * How well a dish answers the query, from 0 to 1. A dish name beats a restaurant name, so
+ * "biryani" finds biryanis before it finds whatever "Biryani Cafe" sells.
+ */
 function textScore(query: string | undefined, dish: Dish, restaurant: Restaurant): number {
-  const words = (query ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  if (!words.length) return 1;
-  const text = `${dish.name} ${restaurant.name} ${restaurant.cuisine}`.toLowerCase();
-  return words.filter((word) => text.includes(word) || text.includes(word.replace(/s$/, ''))).length / words.length;
+  const wanted = wordsOf(query ?? '');
+  if (!wanted.length) return 1;
+  const share = (text: string) => {
+    const words = new Set(wordsOf(text));
+    return wanted.filter((word) => words.has(word)).length / wanted.length;
+  };
+  return Math.max(
+    share(`${dish.name} ${restaurant.cuisine}`),
+    0.99 * share(restaurant.name),
+    0.98 * share(`${dish.name} ${restaurant.name}`),
+  );
 }
 
 const ORDER: Record<NonNullable<SearchFilters['sort']>, (a: Match, b: Match) => number> = {
@@ -89,7 +101,7 @@ export async function searchRestaurants(user: User, filters: SearchFilters) {
   const groups = [...Map.groupBy(safe, (match) => match.restaurant_id).values()];
 
   return {
-    exact_match: topScore === 1,
+    exact_match: topScore >= 0.98,
     total_restaurants: groups.length,
     hidden_unsafe_dishes: wanted.length - safe.length,
     restaurants: groups.slice(0, filters.limit ?? 5).map((group) => ({

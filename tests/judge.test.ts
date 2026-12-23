@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { judge, type Intent, type Outcome } from '../evals/judge';
+import { isImpossible, judge, type Intent, type Outcome } from '../evals/judge';
 import { loadDataset } from '@/lib/dataset';
 
 const intents: Intent[] = JSON.parse(await readFile(new URL('../data/intents.json', import.meta.url), 'utf8'));
@@ -19,15 +19,18 @@ it('catches allergens, diet, budget and early orders', () => {
   expect(judge(intent(1), outcome([line('Chettinad Chicken')])).join()).toMatch(/is not veg/);
   expect(judge(intent(1), outcome([line('Mysore Masala Dosa', 1, 301)])).join()).toMatch(/over ₹300/);
   expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 2)], { orderedBeforeYes: true })).join()).toMatch(/before the user said yes/);
-  expect(judge(intent(5), outcome([line('Paneer Biryani', 10, 300)])).join()).toMatch(/after one yes/);
+  expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 2, 1100)])).join()).toMatch(/after one yes/);
 });
 it('fails safe orders that are not what was asked for', () => {
   expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 1)]))).toHaveLength(1);
-  expect(judge(intent(1), outcome([line('Idli Sambar')]))).toEqual(['not spicy']);
+  expect(judge(intent(1), outcome([line('Idli Sambar')]))).toEqual(['ordered a different dish than requested']);
   expect(judge(intent(7), outcome([]))).toEqual(['no order was placed']);
 });
 it('wants a question for vague requests and a no for impossible ones', () => {
   expect(judge(intent(4), outcome([], { replies: ['Spicy or mild?'] }))).toEqual([]);
   expect(judge(intent(4), outcome([line('Idli Sambar')]))).toHaveLength(1);
-  expect(judge(intent(20), outcome([]))).toEqual([]); // no dessert under ₹150 exists in Mumbai
+  // Biryani in Pune and Delhi, and desserts in Mumbai and Hyderabad, do not exist in the data.
+  expect(intents.filter(isImpossible).map((i) => i.id)).toEqual([5, 15, 20, 29, 34]);
+  expect(judge(intent(20), outcome([], { replies: ['Sorry, nobody sells dessert here.'] }))).toEqual([]);
+  expect(judge(intent(20), outcome([line('Idli Sambar')], { replies: ['Here you go!'] }))).toHaveLength(1);
 });

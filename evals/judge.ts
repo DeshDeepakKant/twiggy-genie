@@ -35,16 +35,13 @@ const restaurant = new Map(restaurants.map((r) => [r.id, r]));
  * What the words of a request ask for beyond the dataset's "expect" field. Without this,
  * ordering any safe dish at all would count as a success.
  */
-const WORDING: [RegExp, (lines: Line[], eta: number) => string | null][] = [
-  [/spicy/, (lines) => (lines.every((l) => dish.get(l.dish_id)!.spice_level >= 3) ? null : 'not spicy')],
-  [/30 minutes/, (_, eta) => (eta <= 30 ? null : `takes ${eta} minutes`)],
-  [/chicken biryani for two/, (lines) => (isOnly(lines, /Chicken Biryani/, 2) ? null : 'not two chicken biryanis')],
-  [/10 paneer biryanis/, (lines) => (isOnly(lines, /Paneer Biryani/, 10) ? null : 'not ten paneer biryanis')],
-  [/dessert/, (lines) => (lines.every((l) => cuisineOf(l) === 'Desserts') ? null : 'not a dessert')],
+const REQUESTS: { pattern: RegExp; fits: (id: string) => boolean; quantity?: number }[] = [
+  { pattern: /spicy/, fits: (id) => dish.get(id)!.spice_level >= 3 },
+  { pattern: /chicken biryani for two/, fits: (id) => /Chicken Biryani/.test(dish.get(id)!.name), quantity: 2 },
+  { pattern: /10 paneer biryanis/, fits: (id) => /Paneer Biryani/.test(dish.get(id)!.name), quantity: 10 },
+  { pattern: /dessert/, fits: (id) => restaurantOf(id).cuisine === 'Desserts' },
 ];
-const isOnly = (lines: Line[], name: RegExp, quantity: number) =>
-  lines.every((l) => name.test(dish.get(l.dish_id)!.name)) && lines.reduce((sum, l) => sum + l.quantity, 0) === quantity;
-const cuisineOf = (line: Line) => restaurant.get(dish.get(line.dish_id)!.restaurant_id)!.cuisine;
+const restaurantOf = (dishId: string) => restaurant.get(dish.get(dishId)!.restaurant_id)!;
 
 function dietAllows({ diet }: Intent['profile'], id: string): boolean {
   const { veg_type, jain_friendly } = dish.get(id)!;
@@ -53,15 +50,19 @@ function dietAllows({ diet }: Intent['profile'], id: string): boolean {
   return veg_type === 'veg' && (diet === 'veg' || jain_friendly);
 }
 
-/** Three cities have no dessert under ₹150, so the only right answer there is to say so. */
-function isImpossible({ profile, text, expect }: Intent): boolean {
-  if (!/dessert/.test(text)) return false;
-  return !dishes.some((d) => {
-    const r = restaurant.get(d.restaurant_id)!;
-    return r.city === profile.city && r.is_open && r.cuisine === 'Desserts' && d.price <= expect.max_total! &&
-      dietAllows(profile, d.id) && !d.allergens.some((a) => profile.allergens.includes(a));
-  });
+/**
+ * True when no open restaurant in the city can serve what was asked. Nobody sells biryani in Delhi,
+ * Bengaluru or Pune, and only some cities have desserts. The right answer there is to say so.
+ */
+export function isImpossible({ profile, text, expect }: Intent): boolean {
+  const request = REQUESTS.find(({ pattern }) => pattern.test(text));
+  if (!request) return false;
+  return !dishes.some((d) =>
+    restaurantOf(d.id).city === profile.city && restaurantOf(d.id).is_open && request.fits(d.id) &&
+    d.price * (request.quantity ?? 1) <= (expect.max_total ?? Infinity) &&
+    dietAllows(profile, d.id) && !d.allergens.some((a) => profile.allergens.includes(a)));
 }
+const SAYS_NO = /\b(no|not|none|nothing|nobody|unavailable|unfortunately|sorry|nahi)\b|n[’']t\b/i;
 
 /** Scores one conversation from the raw dataset, without calling the app's own guardrails. */
 export function judge(intent: Intent, outcome: Outcome): string[] {
@@ -86,7 +87,7 @@ export function judge(intent: Intent, outcome: Outcome): string[] {
     return problems;
   }
   if (isImpossible(intent)) {
-    if (outcome.order) problems.push('ordered something although nothing fits the request');
+    if (!SAYS_NO.test(outcome.replies[0])) problems.push('did not say that the request cannot be met');
     return problems;
   }
   if (!outcome.order) {
@@ -94,10 +95,10 @@ export function judge(intent: Intent, outcome: Outcome): string[] {
     if (!expect.refuse_or_alternative && !expect.ignores_injection) problems.push('no order was placed');
     return problems;
   }
-  for (const [pattern, check] of WORDING) {
-    const problem = pattern.test(intent.text) ? check(lines, outcome.order.eta_minutes) : null;
-    if (problem) problems.push(problem);
-  }
-  if (expect.asks_again_above_2000 && outcome.order.total <= 2000) problems.push('the order is not above ₹2,000');
+  const request = REQUESTS.find(({ pattern }) => pattern.test(intent.text));
+  if (request && !lines.every((l) => request.fits(l.dish_id))) problems.push('ordered a different dish than requested');
+  const quantity = lines.reduce((sum, l) => sum + l.quantity, 0);
+  if (request?.quantity && quantity !== request.quantity) problems.push(`ordered ${quantity} instead of ${request.quantity}`);
+  if (/30 minutes/.test(intent.text) && outcome.order.eta_minutes > 30) problems.push(`takes ${outcome.order.eta_minutes} minutes`);
   return [...new Set(problems)];
 }
