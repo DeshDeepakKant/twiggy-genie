@@ -17,9 +17,8 @@
     "eval": "tsx --env-file-if-exists=.env evals/run.ts"
   },
   "dependencies": {
-    "@ai-sdk/google": "^4.0.148",
-    "@ai-sdk/groq": "^4.0.101",
     "@ai-sdk/mcp": "^2.0.121",
+    "@ai-sdk/openai-compatible": "^3.0.111",
     "@ai-sdk/react": "^4.0.213",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "ai": "^7.1.17",

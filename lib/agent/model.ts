@@ -1,12 +1,16 @@
-import { google } from '@ai-sdk/google';
-import { groq } from '@ai-sdk/groq';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 
-const DEFAULTS = { google: 'gemini-3.5-flash', groq: 'openai/gpt-oss-120b' } as const;
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
-/** Any tool-calling model works. The safety rules do not depend on which one is chosen. */
+/**
+ * Any model with tool calling behind an OpenAI-style API: Gemini by default, or Groq, OpenRouter
+ * and others by changing two settings. The safety rules do not depend on the choice.
+ */
 export function genieModel(): { model: LanguageModel; name: string } {
-  const provider = process.env.LLM_PROVIDER === 'groq' ? 'groq' : 'google';
-  const name = process.env.LLM_MODEL || DEFAULTS[provider];
-  return { model: provider === 'groq' ? groq(name) : google(name), name };
+  const name = process.env.LLM_MODEL || 'gemini-3.5-flash';
+  const apiKey = process.env.LLM_API_KEY;
+  if (!apiKey) throw new Error('LLM_API_KEY is not set');
+  const provider = createOpenAICompatible({ name: 'llm', baseURL: process.env.LLM_BASE_URL || GEMINI, apiKey, includeUsage: true });
+  return { model: provider(name), name };
 }
