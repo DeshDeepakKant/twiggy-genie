@@ -7,7 +7,7 @@ export const SESSION_COOKIE = 'twiggy_session';
 export const TOKEN_TTL_HOURS = { session: 24 * 7, mcp: 24 * 60, eval: 24 } as const;
 
 /** Average rider speed and how much longer roads are than a straight line. */
-export const RIDER_KMPH = 20;
+export const RIDER_KMPH = 25;
 export const ROAD_FACTOR = 1.3;
 
 /** Cooking and riding run this many times faster than real life. */

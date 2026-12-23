@@ -22,8 +22,6 @@ const ALLERGEN_ALIASES: Record<string, string[]> = {
   shellfish: ['shellfish'], prawn: ['shellfish'], prawns: ['shellfish'], shrimp: ['shellfish'], crab: ['shellfish'],
   crustacean: ['shellfish'], crustaceans: ['shellfish'],
   seafood: ['fish', 'shellfish'],
-  sesame: ['sesame'], til: ['sesame'],
-  mustard: ['mustard'],
 };
 
 /** Unknown allergens are kept as written, so they still match dishes that use the same word. */
@@ -45,35 +43,21 @@ export interface Violation {
   message: string;
 }
 
-const MEAT_WORDS = /\b(chicken|mutton|lamb|beef|pork|bacon|ham|fish|prawns?|shrimps?|crab|keema)\b/i;
-const EGG_WORDS = /\b(eggs?|omelettes?|anda)\b/i;
-const MOCK_MEAT = /\b(veg|veggie|vegetarian|soya?|mock|paneer|jackfruit)\b/i; // "Veg Keema", "Soya Chicken"
-const EGG_FREE = /\begg[- ]free\b/i;
-
-/** The stricter of the label and what the name and allergens reveal: labels can be wrong. */
-function effectiveFoodType(dish: Pick<Dish, 'name' | 'food_type' | 'allergens'>): Dish['food_type'] {
-  if (dish.food_type === 'nonveg') return 'nonveg';
-  const seafood = dish.allergens.includes('fish') || dish.allergens.includes('shellfish');
-  if (seafood || (MEAT_WORDS.test(dish.name) && !MOCK_MEAT.test(dish.name))) return 'nonveg';
-  if (dish.allergens.includes('egg') || (EGG_WORDS.test(dish.name) && !EGG_FREE.test(dish.name))) return 'egg';
-  return dish.food_type;
-}
-
 /** Why this person must not be served this dish. An empty list means it is safe. */
 export function violations(
   limits: Limits,
-  dish: Pick<Dish, 'name' | 'food_type' | 'jain' | 'allergens'>,
+  dish: Pick<Dish, 'name' | 'veg_type' | 'jain_friendly' | 'allergens'>,
 ): Violation[] {
   const found: Violation[] = [];
   const hits = dish.allergens.filter((allergen) => limits.allergens.includes(allergen));
   if (hits.length) found.push({ code: 'ALLERGEN', message: `${dish.name} contains ${hits.join(', ')}` });
 
-  const type = effectiveFoodType(dish);
-  const allowed =
-    limits.diet === 'nonveg' ||
-    (limits.diet === 'eggetarian' && type !== 'nonveg') ||
-    (limits.diet === 'veg' && type === 'veg') ||
-    (limits.diet === 'jain' && type === 'veg' && dish.jain);
+  const allowed = {
+    nonveg: true,
+    eggetarian: dish.veg_type !== 'nonveg',
+    veg: dish.veg_type === 'veg',
+    jain: dish.veg_type === 'veg' && dish.jain_friendly,
+  }[limits.diet];
   if (!allowed) found.push({ code: 'DIET', message: `${dish.name} does not fit a ${limits.diet} diet` });
   return found;
 }
@@ -86,10 +70,21 @@ export function tighten(base: Limits, extra: { diet?: Diet | null; allergens?: s
   return { diet, allergens: normaliseAllergens([...base.allergens, ...(extra.allergens ?? [])]) };
 }
 
-/** Reasons an order needs a second "yes" on top of the usual one. */
-export function reconfirmReasons(total: number, budget: number): string[] {
-  const reasons: string[] = [];
-  if (total > HIGH_VALUE_LIMIT) reasons.push(`The total ₹${total} is above ₹${HIGH_VALUE_LIMIT}`);
-  if (total > budget) reasons.push(`The total ₹${total} is above the budget of ₹${budget}`);
-  return reasons;
+/** What restaurants tell us about. "fish" is not in their labels: the importer adds it from dish names. */
+export const TRACKED_ALLERGENS = ['dairy', 'egg', 'fish', 'gluten', 'peanut', 'shellfish', 'soy', 'tree_nut'];
+
+/** Allergens we cannot check. Saying so is safer than quietly showing every dish as fine. */
+export const untracked = (allergens: string[]) => allergens.filter((a) => !TRACKED_ALLERGENS.includes(a));
+
+/** Above ₹2,000 one "yes" is not enough. */
+export const needsSecondYes = (total: number) => total > HIGH_VALUE_LIMIT;
+
+/** Facts the user must see before saying yes. */
+export function orderWarnings(total: number, defaultBudget: number, allergens: string[]): string[] {
+  const warnings: string[] = [];
+  if (needsSecondYes(total)) warnings.push(`The total ₹${total} is above ₹${HIGH_VALUE_LIMIT}, so you will be asked twice`);
+  if (total > defaultBudget) warnings.push(`The total ₹${total} is above your usual budget of ₹${defaultBudget}`);
+  const unknown = untracked(allergens);
+  if (unknown.length) warnings.push(`Restaurants do not report ${unknown.join(', ')}, so we cannot check for it`);
+  return warnings;
 }

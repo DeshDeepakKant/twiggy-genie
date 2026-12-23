@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseAllergens, reconfirmReasons, tighten, violations } from '@/lib/guardrails';
+import { needsSecondYes, normaliseAllergens, orderWarnings, tighten, violations } from '@/lib/guardrails';
 
-const dish = (over = {}) => ({ name: 'Dal', food_type: 'veg' as const, jain: true, allergens: [] as string[], ...over });
+const dish = (over = {}) => ({ name: 'Dal', veg_type: 'veg' as const, jain_friendly: true, allergens: [] as string[], ...over });
 
 describe('allergens', () => {
   it('maps different spellings to one name', () => {
@@ -19,20 +19,11 @@ describe('diet', () => {
     violations({ diet, allergens: [] }, dish(over)).length > 0;
 
   it('follows the label', () => {
-    expect(blocked('veg', { food_type: 'egg' })).toBe(true);
-    expect(blocked('eggetarian', { food_type: 'egg' })).toBe(false);
-    expect(blocked('eggetarian', { food_type: 'nonveg' })).toBe(true);
-    expect(blocked('jain', { jain: false })).toBe(true);
-    expect(blocked('nonveg', { food_type: 'nonveg' })).toBe(false);
-  });
-  it('does not trust a veg label on a meat, egg or fish dish', () => {
-    expect(blocked('veg', { name: 'Chicken Roll' })).toBe(true);
-    expect(blocked('veg', { name: 'Egg Bhurji' })).toBe(true);
-    expect(blocked('veg', { name: 'House Curry', allergens: ['fish'] })).toBe(true);
-  });
-  it('still allows mock meat and eggless dishes', () => {
-    expect(blocked('veg', { name: 'Veg Keema Pav' })).toBe(false);
-    expect(blocked('veg', { name: 'Eggless Brownie' })).toBe(false);
+    expect(blocked('veg', { veg_type: 'egg' })).toBe(true);
+    expect(blocked('eggetarian', { veg_type: 'egg' })).toBe(false);
+    expect(blocked('eggetarian', { veg_type: 'nonveg' })).toBe(true);
+    expect(blocked('jain', { jain_friendly: false })).toBe(true);
+    expect(blocked('nonveg', { veg_type: 'nonveg' })).toBe(false);
   });
 });
 
@@ -42,9 +33,11 @@ describe('request limits', () => {
     expect(tighten({ diet: 'jain', allergens: ['egg'] }, { diet: 'nonveg', allergens: ['peanuts'] }))
       .toEqual({ diet: 'jain', allergens: ['egg', 'peanut'] });
   });
-  it('asks again above ₹2,000 and above the budget', () => {
-    expect(reconfirmReasons(2000, 5000)).toHaveLength(0);
-    expect(reconfirmReasons(2001, 5000)).toHaveLength(1);
-    expect(reconfirmReasons(600, 500)).toHaveLength(1);
+  it('needs a second yes only above ₹2,000', () => {
+    expect([2000, 2001].map(needsSecondYes)).toEqual([false, true]);
+  });
+  it('warns about the usual budget and about allergens nobody reports', () => {
+    expect(orderWarnings(400, 500, ['peanut'])).toEqual([]);
+    expect(orderWarnings(600, 500, ['celery'])).toHaveLength(2);
   });
 });

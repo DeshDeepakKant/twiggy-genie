@@ -74,7 +74,7 @@ export function ToolCard({ call, canAnswer, onAnswer }: CardProps) {
     if (result.status === 'placed') return <OrderTracker initial={result.order} />;
     return (
       <div className="grid gap-3 rounded-xl border border-haldi bg-haldi-soft p-4">
-        <p className="font-medium">Nothing is ordered yet. {result.reasons.join('. ')}.</p>
+        <p className="font-medium">Nothing is ordered yet. {result.reason}.</p>
         {canAnswer && <Answers yes="Yes, I’m sure" onYes={() => onAnswer('Yes')} onNo={() => onAnswer('No, let me change it')} />}
       </div>
     );

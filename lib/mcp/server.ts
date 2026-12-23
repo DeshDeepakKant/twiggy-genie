@@ -62,7 +62,7 @@ export function buildMcpServer(user: User): McpServer {
 
   server.registerTool('view_cart', {
     title: 'View the cart',
-    description: 'The current cart with total, budget and delivery time.',
+    description: 'The current cart with its total, limits and delivery time.',
     inputSchema: {},
     outputSchema: schema.cartOutput,
     annotations: { readOnlyHint: true },
@@ -80,7 +80,7 @@ export function buildMcpServer(user: User): McpServer {
     title: 'Place the order',
     description:
       'Places the previewed order. Call only after the user has said yes to that preview. If the result is "reconfirm_required", nothing was ordered: ' +
-      'tell the user the reasons, wait for a second yes, then call again with the new confirmation_id.',
+      'tell the user the reason, wait for a second yes, then call again with the new confirmation_id.',
     inputSchema: schema.placeInput,
     outputSchema: schema.placeOutput,
     annotations: { destructiveHint: true, idempotentHint: false },

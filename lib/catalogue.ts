@@ -1,10 +1,12 @@
 import { rows } from './db';
 import { AppError } from './errors';
 import { etaMinutes, travelMinutes } from './eta';
-import { tighten, violations, type Limits } from './guardrails';
+import { tighten, violations } from './guardrails';
 import type { Diet, Dish, Restaurant, User } from './types';
 
-const RESTAURANT_COLUMNS = 'id, name, city, area, cuisines, rating, lat, lng, is_open';
+// The description is left out on purpose: some contain instructions aimed at AI agents.
+const RESTAURANT_COLUMNS = 'id, name, city, cuisine, rating, lat, lng, is_open, open_hours';
+const DISHES_PER_RESTAURANT = 4;
 
 export interface SearchFilters {
   query?: string;
@@ -21,134 +23,93 @@ export interface SearchFilters {
   limit?: number;
 }
 
-export interface DishView {
-  dish_id: string;
-  name: string;
-  price: number;
-  food_type: string;
-  jain_friendly: boolean;
-  spice_level: number;
-  allergens: string[];
-  rating: number;
-  eta_minutes: number;
-}
+type Match = Dish & { restaurant: Restaurant; travel: number; eta: number; score: number };
 
-export interface RestaurantView {
-  restaurant_id: string;
-  name: string;
-  area: string;
-  cuisines: string[];
-  rating: number;
-  is_open: boolean;
-  distance_minutes: number;
-  dishes: DishView[];
-}
-
-export function dishView(dish: Dish, travel: number): DishView {
+function dishView(dish: Dish, travel: number) {
   return {
     dish_id: dish.id,
     name: dish.name,
     price: dish.price,
-    food_type: dish.food_type,
-    jain_friendly: dish.jain,
-    spice_level: dish.spice,
+    veg_type: dish.veg_type,
+    jain_friendly: dish.jain_friendly,
+    spice_level: dish.spice_level,
     allergens: dish.allergens,
     rating: dish.rating,
     eta_minutes: etaMinutes([dish.prep_minutes], travel),
   };
 }
 
-export async function getRestaurant(id: string): Promise<Restaurant> {
-  const [restaurant] = await rows<Restaurant>(`SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE id = $1`, [id]);
-  if (!restaurant) throw new AppError('RESTAURANT_NOT_FOUND', `No restaurant with id ${id}`, 404);
-  return restaurant;
+function restaurantView(restaurant: Restaurant, travel: number) {
+  const { id, name, cuisine, rating, is_open, open_hours } = restaurant;
+  return { restaurant_id: id, name, cuisine, rating, is_open, open_hours, travel_minutes: travel };
 }
 
-/** Every word of the query must appear in the dish name, its cuisine or the restaurant name. */
-function matchesText(query: string, dish: Dish, restaurant: Restaurant): boolean {
-  const text = `${dish.name} ${dish.cuisine} ${restaurant.name} ${restaurant.cuisines.join(' ')}`.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word));
+/** Share of the query's words found in the dish or restaurant name. "biryanis" matches "Biryani". */
+function textScore(query: string | undefined, dish: Dish, restaurant: Restaurant): number {
+  const words = (query ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (!words.length) return 1;
+  const text = `${dish.name} ${restaurant.name} ${restaurant.cuisine}`.toLowerCase();
+  return words.filter((word) => text.includes(word) || text.includes(word.replace(/s$/, ''))).length / words.length;
 }
+
+const ORDER: Record<NonNullable<SearchFilters['sort']>, (a: Match, b: Match) => number> = {
+  price: (a, b) => a.price - b.price,
+  eta: (a, b) => a.eta - b.eta,
+  rating: (a, b) => b.restaurant.rating - a.restaurant.rating || b.rating - a.rating,
+};
 
 /**
- * Restaurants in the user's city that have at least one dish passing every filter, with those
- * dishes. Dishes the user must not eat are left out by the same rule the cart enforces.
+ * Dishes in the user's city that pass every filter, best first, grouped by restaurant. Unsafe
+ * dishes are left out by the same rule the cart enforces, and counted so the agent can say so.
  */
 export async function searchRestaurants(user: User, filters: SearchFilters) {
   const limits = tighten(user, { diet: filters.diet, allergens: filters.exclude_allergens });
   const restaurants = await rows<Restaurant>(
     `SELECT ${RESTAURANT_COLUMNS} FROM restaurants
-     WHERE lower(city) = lower($1) AND ($2 OR is_open) AND rating >= $3`,
-    [user.city, filters.include_closed ?? false, filters.min_rating ?? 0],
+     WHERE lower(city) = lower($1) AND ($2 OR is_open) AND rating >= $3 AND ($4::text IS NULL OR cuisine = $4)`,
+    [user.city, filters.include_closed ?? false, filters.min_rating ?? 0, filters.cuisine ?? null],
   );
   const dishes = await rows<Dish>(
-    `SELECT * FROM dishes WHERE restaurant_id = ANY($1) AND available
-       AND price <= $2 AND spice BETWEEN $3 AND $4`,
-    [restaurants.map((r) => r.id), filters.max_price ?? 1_000_000, filters.min_spice ?? 0, filters.max_spice ?? 100],
+    'SELECT * FROM dishes WHERE restaurant_id = ANY($1) AND price <= $2 AND spice_level BETWEEN $3 AND $4',
+    [restaurants.map((r) => r.id), filters.max_price ?? 1_000_000, filters.min_spice ?? 0, filters.max_spice ?? 5],
   );
-  const menus = Map.groupBy(dishes, (dish) => dish.restaurant_id);
-  const cuisine = filters.cuisine?.toLowerCase();
-  let hidden = 0;
 
-  const results: RestaurantView[] = [];
-  for (const restaurant of restaurants) {
-    const travel = travelMinutes(restaurant, user);
-    const matching = (menus.get(restaurant.id) ?? []).filter((dish) => {
-      if (filters.query && !matchesText(filters.query, dish, restaurant)) return false;
-      if (cuisine && ![dish.cuisine, ...restaurant.cuisines].some((c) => c.toLowerCase().includes(cuisine))) return false;
-      if (filters.max_eta_minutes && etaMinutes([dish.prep_minutes], travel) > filters.max_eta_minutes) return false;
-      if (violations(limits, dish).length) {
-        hidden++;
-        return false;
-      }
-      return true;
-    });
-    if (!matching.length) continue;
-    results.push({
-      restaurant_id: restaurant.id,
-      name: restaurant.name,
-      area: restaurant.area,
-      cuisines: restaurant.cuisines,
-      rating: restaurant.rating,
-      is_open: restaurant.is_open,
-      distance_minutes: travel,
-      dishes: sortDishes(matching.map((dish) => dishView(dish, travel)), filters.sort),
-    });
-  }
+  const byId = new Map(restaurants.map((r) => [r.id, { restaurant: r, travel: travelMinutes(r, user) }]));
+  const inTime = dishes
+    .map((dish): Match => {
+      const { restaurant, travel } = byId.get(dish.restaurant_id)!;
+      return { ...dish, restaurant, travel, eta: etaMinutes([dish.prep_minutes], travel), score: textScore(filters.query, dish, restaurant) };
+    })
+    .filter((match) => match.score > 0 && match.eta <= (filters.max_eta_minutes ?? Infinity));
 
-  const best = (r: RestaurantView) => r.dishes[0];
-  results.sort((a, b) =>
-    filters.sort === 'price' ? best(a).price - best(b).price
-    : filters.sort === 'eta' ? best(a).eta_minutes - best(b).eta_minutes
-    : b.rating - a.rating || best(b).rating - best(a).rating);
+  // Full matches only, or the closest ones when nothing matches every word.
+  const topScore = Math.max(0, ...inTime.map((match) => match.score));
+  const wanted = inTime.filter((match) => match.score === topScore);
+  const safe = wanted.filter((match) => violations(limits, match).length === 0).sort(ORDER[filters.sort ?? 'rating']);
+  const groups = [...Map.groupBy(safe, (match) => match.restaurant_id).values()];
 
   return {
-    total_restaurants: results.length,
-    hidden_unsafe_dishes: hidden,
-    restaurants: results.slice(0, filters.limit ?? 5).map((r) => ({ ...r, dishes: r.dishes.slice(0, 4) })),
+    exact_match: topScore === 1,
+    total_restaurants: groups.length,
+    hidden_unsafe_dishes: wanted.length - safe.length,
+    restaurants: groups.slice(0, filters.limit ?? 5).map((group) => ({
+      ...restaurantView(group[0].restaurant, group[0].travel),
+      dishes: group.slice(0, DISHES_PER_RESTAURANT).map((match) => dishView(match, match.travel)),
+    })),
   };
-}
-
-function sortDishes(dishes: DishView[], sort: SearchFilters['sort']): DishView[] {
-  return dishes.sort((a, b) =>
-    sort === 'price' ? a.price - b.price
-    : sort === 'eta' ? a.eta_minutes - b.eta_minutes
-    : b.rating - a.rating);
 }
 
 /** One restaurant's menu, with unsafe dishes removed and counted. */
 export async function getMenu(user: User, restaurantId: string, extra: { diet?: Diet; exclude_allergens?: string[] } = {}) {
-  const restaurant = await getRestaurant(restaurantId);
-  const limits: Limits = tighten(user, { diet: extra.diet, allergens: extra.exclude_allergens });
-  const dishes = await rows<Dish>('SELECT * FROM dishes WHERE restaurant_id = $1 AND available ORDER BY rating DESC', [restaurantId]);
-  const travel = travelMinutes(restaurant, user);
+  const [restaurant] = await rows<Restaurant>(`SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE id = $1`, [restaurantId]);
+  if (!restaurant) throw new AppError('RESTAURANT_NOT_FOUND', `No restaurant with id ${restaurantId}`, 404);
+  const dishes = await rows<Dish>('SELECT * FROM dishes WHERE restaurant_id = $1 ORDER BY rating DESC, id', [restaurantId]);
+
+  const limits = tighten(user, { diet: extra.diet, allergens: extra.exclude_allergens });
   const safe = dishes.filter((dish) => violations(limits, dish).length === 0);
+  const travel = travelMinutes(restaurant, user);
   return {
-    restaurant_id: restaurant.id,
-    name: restaurant.name,
-    area: restaurant.area,
-    rating: restaurant.rating,
-    is_open: restaurant.is_open,
+    ...restaurantView(restaurant, travel),
     hidden_unsafe_dishes: dishes.length - safe.length,
     dishes: safe.map((dish) => dishView(dish, travel)),
   };

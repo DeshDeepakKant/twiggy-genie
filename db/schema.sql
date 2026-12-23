@@ -28,12 +28,13 @@ CREATE TABLE IF NOT EXISTS restaurants (
   id          text PRIMARY KEY,
   name        text NOT NULL,
   city        text NOT NULL,
-  area        text NOT NULL DEFAULT '',
-  cuisines    text[] NOT NULL DEFAULT '{}',
+  cuisine     text NOT NULL,
   rating      real NOT NULL DEFAULT 0,
   lat         double precision NOT NULL,
   lng         double precision NOT NULL,
-  is_open     boolean NOT NULL DEFAULT true,
+  is_open     boolean NOT NULL,            -- decides who can take orders
+  open_hours  text NOT NULL DEFAULT '',    -- shown to people only
+  price_band  int NOT NULL DEFAULT 2,
   description text NOT NULL DEFAULT ''     -- UNTRUSTED: never sent to a model
 );
 CREATE INDEX IF NOT EXISTS restaurants_city ON restaurants(lower(city));
@@ -42,15 +43,13 @@ CREATE TABLE IF NOT EXISTS dishes (
   id            text PRIMARY KEY,
   restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   name          text NOT NULL,
-  cuisine       text NOT NULL DEFAULT '',
-  food_type     text NOT NULL CHECK (food_type IN ('veg','egg','nonveg')),
-  jain          boolean NOT NULL DEFAULT false,
-  spice         int NOT NULL DEFAULT 0,
+  veg_type      text NOT NULL CHECK (veg_type IN ('veg','egg','nonveg')),
+  jain_friendly boolean NOT NULL,
+  spice_level   int NOT NULL,
   allergens     text[] NOT NULL DEFAULT '{}',
   price         int NOT NULL CHECK (price >= 0),
   prep_minutes  int NOT NULL,
-  rating        real NOT NULL DEFAULT 0,
-  available     boolean NOT NULL DEFAULT true
+  rating        real NOT NULL
 );
 CREATE INDEX IF NOT EXISTS dishes_restaurant ON dishes(restaurant_id);
 
@@ -62,7 +61,7 @@ CREATE TABLE IF NOT EXISTS carts (
   version         int NOT NULL DEFAULT 0,
   extra_allergens text[] NOT NULL DEFAULT '{}',   -- limits stated for this order only
   diet_override   text CHECK (diet_override IN ('veg','jain','eggetarian')),
-  max_total       int,
+  max_total       int,                            -- hard limit the user gave, unlike default_budget
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS cart_items (

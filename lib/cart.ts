@@ -2,7 +2,7 @@ import { MAX_QUANTITY } from './config';
 import { rows, tx, type Db } from './db';
 import { AppError } from './errors';
 import { etaMinutes, travelMinutes } from './eta';
-import { tighten, violations, type Limits } from './guardrails';
+import { orderWarnings, tighten, violations, type Limits } from './guardrails';
 import type { Diet, Dish, Restaurant, User } from './types';
 
 interface CartRow {
@@ -20,7 +20,6 @@ export interface LoadedCart {
   restaurant: Restaurant | null;
   lines: CartLine[];
   limits: Limits;
-  budget: number;
   total: number;
   eta: number;
 }
@@ -52,13 +51,12 @@ export async function loadCart(user: User, db: Db): Promise<LoadedCart> {
     restaurant,
     lines,
     limits: tighten(user, { diet: row.diet_override, allergens: row.extra_allergens }),
-    budget: row.max_total ?? user.default_budget,
     total: lines.reduce((sum, line) => sum + line.price * line.quantity, 0),
     eta: restaurant ? etaMinutes(lines.map((line) => line.prep_minutes), travelMinutes(restaurant, user)) : 0,
   };
 }
 
-export function cartView(cart: LoadedCart) {
+export function cartView(user: User, cart: LoadedCart) {
   return {
     restaurant_id: cart.restaurant?.id ?? null,
     restaurant_name: cart.restaurant?.name ?? null,
@@ -68,19 +66,18 @@ export function cartView(cart: LoadedCart) {
       quantity: line.quantity,
       unit_price: line.price,
       line_total: line.price * line.quantity,
-      spice_level: line.spice,
-      food_type: line.food_type,
+      spice_level: line.spice_level,
+      veg_type: line.veg_type,
     })),
     total: cart.total,
-    budget: cart.budget,
-    over_budget: cart.total > cart.budget,
     eta_minutes: cart.eta,
-    limits: { diet: cart.limits.diet, allergens: cart.limits.allergens },
+    limits: { ...cart.limits, max_total: cart.row.max_total },
+    warnings: cart.lines.length ? orderWarnings(cart.total, user.default_budget, cart.limits.allergens) : [],
   };
 }
 export type CartView = ReturnType<typeof cartView>;
 
-export const viewCart = (user: User) => tx(async (db) => cartView(await loadCart(user, db)));
+export const viewCart = (user: User) => tx(async (db) => cartView(user, await loadCart(user, db)));
 
 export interface CartEdit {
   dish_id: string;
@@ -117,14 +114,13 @@ export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
 
     if (edit.mode === 'set' && quantity === 0) {
       await rows('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2', [user.id, dish.id], db);
-      return cartView(await bumpVersion(user, db));
+      return cartView(user, await bumpVersion(user, db));
     }
     if (quantity < 1) throw new AppError('BAD_QUANTITY', 'Quantity must be at least 1. To remove a dish use mode "set" with quantity 0.');
 
     await saveLimits(user, cart, edit, db);
     cart = await loadCart(user, db);
 
-    if (!dish.available) throw new AppError('DISH_UNAVAILABLE', `${dish.name} is not available right now`, 409);
     const [restaurant] = await rows<Restaurant>('SELECT * FROM restaurants WHERE id = $1', [dish.restaurant_id], db);
     if (!restaurant.is_open) throw new AppError('RESTAURANT_CLOSED', `${restaurant.name} is closed and cannot take orders`, 409);
     if (restaurant.city.toLowerCase() !== user.city.toLowerCase()) {
@@ -155,7 +151,9 @@ export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
       db,
     );
     await rows('UPDATE carts SET restaurant_id = $2 WHERE user_id = $1', [user.id, restaurant.id], db);
-    return cartView(await bumpVersion(user, db));
+    const result = await bumpVersion(user, db);
+    assertWithinLimit(result); // throwing here undoes the whole edit
+    return cartView(user, result);
   });
 }
 
@@ -167,6 +165,19 @@ export function assertSafe(limits: Limits, dishes: Dish[]): void {
       `Blocked for safety: ${found.map((v) => v.message).join('; ')}. This cannot be overridden. Offer a different dish.`,
       422,
       { violations: found },
+    );
+  }
+}
+
+/** "Under ₹300" is a promise to the user, so it is checked against the order total in code. */
+export function assertWithinLimit(cart: LoadedCart): void {
+  const limit = cart.row.max_total;
+  if (limit !== null && cart.total > limit) {
+    throw new AppError(
+      'OVER_BUDGET',
+      `The total would be ₹${cart.total}, over the ₹${limit} limit the user set. Offer something cheaper. Only raise max_total if the user agrees.`,
+      422,
+      { total: cart.total, max_total: limit },
     );
   }
 }

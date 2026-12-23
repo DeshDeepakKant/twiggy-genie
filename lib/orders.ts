@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { assertSafe, cartView, emptyCart, loadCart, type LoadedCart } from './cart';
-import { ACCEPT_AFTER_S, CONFIRMATION_TTL_MINUTES, PREPARE_AFTER_S, simSpeed } from './config';
+import { assertSafe, assertWithinLimit, cartView, emptyCart, loadCart, type LoadedCart } from './cart';
+import { ACCEPT_AFTER_S, CONFIRMATION_TTL_MINUTES, HIGH_VALUE_LIMIT, PREPARE_AFTER_S, simSpeed } from './config';
 import { rows, tx, type Db } from './db';
 import { AppError } from './errors';
 import { travelMinutes } from './eta';
-import { reconfirmReasons } from './guardrails';
+import { needsSecondYes, orderWarnings } from './guardrails';
 import type { User } from './types';
 
 export type OrderStatus = 'PLACED' | 'ACCEPTED' | 'PREPARING' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'CANCELLED';
@@ -28,9 +28,8 @@ interface OrderRow {
 function assertOrderable(cart: LoadedCart): void {
   if (!cart.restaurant || !cart.lines.length) throw new AppError('CART_EMPTY', 'The cart is empty', 409);
   if (!cart.restaurant.is_open) throw new AppError('RESTAURANT_CLOSED', `${cart.restaurant.name} is closed and cannot take orders`, 409);
-  const gone = cart.lines.find((line) => !line.available);
-  if (gone) throw new AppError('DISH_UNAVAILABLE', `${gone.name} is not available right now`, 409);
   assertSafe(cart.limits, cart.lines);
+  assertWithinLimit(cart);
 }
 
 async function createConfirmation(user: User, cart: LoadedCart, step: 1 | 2, db: Db) {
@@ -51,16 +50,16 @@ export async function previewOrder(user: User) {
     assertOrderable(cart);
     return {
       ...(await createConfirmation(user, cart, 1, db)),
-      cart: cartView(cart),
+      cart: cartView(user, cart),
       deliver_to: user.address || user.city,
-      warnings: reconfirmReasons(cart.total, cart.budget),
+      warnings: orderWarnings(cart.total, user.default_budget, cart.limits.allergens),
     };
   });
 }
 
 export type PlaceResult =
   | { status: 'placed'; order: OrderView }
-  | { status: 'reconfirm_required'; reasons: string[]; confirmation_id: string; expires_at: string };
+  | { status: 'reconfirm_required'; reason: string; confirmation_id: string; expires_at: string };
 
 /**
  * The only way to create an order. The confirmation must belong to this user, be unused and
@@ -85,9 +84,8 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Pl
     assertOrderable(cart);
     await rows('UPDATE confirmations SET used_at = now() WHERE id = $1', [confirmationId], db);
 
-    const reasons = reconfirmReasons(cart.total, cart.budget);
-    if (reasons.length && confirmation.step === 1) {
-      return { status: 'reconfirm_required', reasons, ...(await createConfirmation(user, cart, 2, db)) };
+    if (needsSecondYes(cart.total) && confirmation.step === 1) {
+      return { status: 'reconfirm_required', reason: `The total ₹${cart.total} is above ₹${HIGH_VALUE_LIMIT}`, ...(await createConfirmation(user, cart, 2, db)) };
     }
 
     const travel = travelMinutes(cart.restaurant!, user);

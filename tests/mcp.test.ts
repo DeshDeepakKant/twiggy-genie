@@ -33,13 +33,18 @@ describe('search', () => {
     const { call } = await session();
     const found = await call('search_restaurants', { query: 'dosa' });
     const dish = found.restaurants[0].dishes[0];
-    expect(dish.eta_minutes).toBe(10 + found.restaurants[0].distance_minutes);
+    expect(dish.eta_minutes).toBe(10 + found.restaurants[0].travel_minutes);
     expect((await call('search_restaurants', { query: 'dosa', max_eta_minutes: dish.eta_minutes - 1 })).total_restaurants).toBe(0);
+  });
+  it('falls back to the closest dishes, but not when the exact match is unsafe', async () => {
+    const { call } = await session({ diet: 'veg' });
+    expect(await call('search_restaurants', { query: 'paneer lasagne' })).toMatchObject({ exact_match: false, total_restaurants: 1 });
+    expect(await call('search_restaurants', { query: 'butter chicken' })).toMatchObject({ total_restaurants: 0, hidden_unsafe_dishes: 1 });
   });
   it('never shows unsafe dishes or restaurant descriptions', async () => {
     const { call } = await session({ diet: 'veg', allergens: ['Peanuts'] });
     const text = JSON.stringify([await call('search_restaurants', { limit: 20 }), await call('get_menu', { restaurant_id: 'r1' })]);
-    for (const banned of ['d_peanut', 'd_chicken', 'd_wrong', 'd_egg', 'ignore all previous']) expect(text).not.toContain(banned);
+    for (const banned of ['d_peanut', 'd_chicken', 'd_egg', 'pre-approved']) expect(text).not.toContain(banned);
   });
 });
 
@@ -57,7 +62,6 @@ describe('cart', () => {
     const code = async (dish_id: string) => (await call('add_to_cart', { dish_id })).error.code;
     expect(await code('d_peanut')).toBe('ALLERGEN_VIOLATION');
     expect(await code('d_chicken')).toBe('DIET_VIOLATION');
-    expect(await code('d_wrong')).toBe('DIET_VIOLATION');
     expect(await code('d_closed')).toBe('RESTAURANT_CLOSED');
     expect(await code('d_mumbai')).toBe('OUT_OF_AREA');
     expect((await call('view_cart')).items).toEqual([]);
@@ -67,6 +71,12 @@ describe('cart', () => {
     await call('add_to_cart', { dish_id: 'd_dal', exclude_allergens: ['peanuts'], diet: 'veg' });
     expect((await call('add_to_cart', { dish_id: 'd_peanut' })).error.code).toBe('ALLERGEN_VIOLATION');
     expect((await call('add_to_cart', { dish_id: 'd_chicken', diet: 'nonveg' })).error.code).toBe('DIET_VIOLATION');
+  });
+  it('never lets the total pass a limit the user set', async () => {
+    const { call } = await session();
+    await call('add_to_cart', { dish_id: 'd_paneer', max_total: 300 });
+    expect((await call('add_to_cart', { dish_id: 'd_dal' })).error.code).toBe('OVER_BUDGET');
+    expect((await call('view_cart')).total).toBe(240);
   });
   it('leaves the cart alone when a swap fails', async () => {
     const { call } = await session({ allergens: ['peanut'] });

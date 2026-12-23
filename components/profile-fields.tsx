@@ -3,7 +3,7 @@ import type { User } from '@/lib/types';
 const DIETS = [['nonveg', 'Non-veg'], ['eggetarian', 'Veg + egg'], ['veg', 'Veg'], ['jain', 'Jain']] as const;
 const ALLERGENS = [
   ['peanut', 'Peanuts'], ['tree_nut', 'Tree nuts'], ['dairy', 'Dairy'], ['gluten', 'Gluten'], ['egg', 'Egg'],
-  ['soy', 'Soy'], ['fish', 'Fish'], ['shellfish', 'Shellfish'], ['sesame', 'Sesame'], ['mustard', 'Mustard'],
+  ['soy', 'Soy'], ['fish', 'Fish'], ['shellfish', 'Shellfish'],
 ] as const;
 
 /** Reads the profile fields below out of a submitted form. */

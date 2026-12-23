@@ -33,9 +33,8 @@ export function CartPanel({ cart, error, busy, onQuantity, onCheckout }: Props) 
       {error && <p role="alert" className="text-sm text-mirch">{error}</p>}
       <div className="grid gap-1 border-t border-line pt-3">
         <p className="flex justify-between text-lg font-bold"><span>Total</span><span className="tabular-nums">₹{cart.total}</span></p>
-        <p className={cart.over_budget ? 'font-medium text-mirch' : 'text-muted'}>
-          {cart.over_budget ? `₹${cart.total - cart.budget} over your ₹${cart.budget} budget` : `Within your ₹${cart.budget} budget`}
-        </p>
+        {cart.limits.max_total && <p className="text-muted">Limit for this order: ₹{cart.limits.max_total}</p>}
+        {cart.warnings.map((warning) => <p key={warning} className="rounded-lg bg-haldi-soft px-3 py-2 text-sm font-medium">{warning}</p>)}
         <p className="text-muted">Arrives in about {cart.eta_minutes} min</p>
       </div>
       <button className="btn-main" disabled={busy} onClick={onCheckout}>Review order</button>

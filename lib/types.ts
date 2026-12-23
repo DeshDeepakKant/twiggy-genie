@@ -1,5 +1,5 @@
 export type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg';
-export type FoodType = 'veg' | 'egg' | 'nonveg';
+export type VegType = 'veg' | 'egg' | 'nonveg';
 
 export interface User {
   id: string;
@@ -18,25 +18,23 @@ export interface Restaurant {
   id: string;
   name: string;
   city: string;
-  area: string;
-  cuisines: string[];
+  cuisine: string;
   rating: number;
   lat: number;
   lng: number;
   is_open: boolean;
+  open_hours: string;
 }
 
 export interface Dish {
   id: string;
   restaurant_id: string;
   name: string;
-  cuisine: string;
-  food_type: FoodType;
-  jain: boolean;
-  spice: number;
+  veg_type: VegType;
+  jain_friendly: boolean;
+  spice_level: number;
   allergens: string[];
   price: number;
   prep_minutes: number;
   rating: number;
-  available: boolean;
 }
