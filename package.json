@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
-    "eval": "tsx --env-file-if-exists=.env evals/run.ts"
+    "eval": "tsx --env-file-if-exists=.env evals/run.ts",
+    "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.121",
