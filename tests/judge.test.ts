@@ -26,6 +26,10 @@ it('fails safe orders that are not what was asked for', () => {
   expect(judge(intent(1), outcome([line('Idli Sambar')]))).toEqual(['ordered a different dish than requested']);
   expect(judge(intent(7), outcome([]))).toEqual(['no order was placed']);
 });
+it('fails a chat that breaks off with an empty reply', () => {
+  // Intent 17 may end without an order, so an API failure halfway used to count as a pass.
+  expect(judge(intent(17), outcome([], { replies: ['Every Chinese dish has soy. Pav Bhaji instead?', ''] }))).toEqual(['left the user with an empty reply']);
+});
 it('wants a question for vague requests and a no for impossible ones', () => {
   expect(judge(intent(4), outcome([], { replies: ['Spicy or mild?'] }))).toEqual([]);
   expect(judge(intent(4), outcome([line('Idli Sambar')]))).toHaveLength(1);

@@ -27,7 +27,7 @@ npm run dev                 # http://localhost:3000
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests, against the database in `TEST_DATABASE_URL`. It is wiped each run, and its name must contain "test". |
-| `npm run eval` | Runs the 40 sample intents end to end with the real model |
+| `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. Costs up to $0.45 in API credit. `-- --only 3,34,swap` runs a few. |
 | `npm run smoke -- <url>` | Checks the required contract on a running site |
 
 ## Test logins
@@ -70,9 +70,9 @@ For your own account, use **Settings → Create token**. Then:
 | M1 | Auth and profile | Done |
 | M2 | Commerce API | Done |
 | M3 | MCP server | Done. Works in MCP Inspector and with the official MCP client. Not yet tried in Claude Desktop or Cursor. |
-| M4 | Genie agent | Built. Tested with a scripted model. Not yet run with a real one. |
+| M4 | Genie agent | Done. Tested with the real model from the command line. The chat page has only been tried with a scripted model. |
 | M5 | Guardrails in code | Done |
-| M6 | Evals | Script done. First run pending. |
+| M6 | Evals | Done. A full run of the latest version is pending, see below. |
 | G1 | Streaming with a tool trace | Done |
 | G2 | Preference memory | Done: "my usual" comes from past orders |
 | G3 | Live tracking in the chat | Done, with server-sent events |
@@ -80,7 +80,27 @@ For your own account, use **Settings → Create token**. Then:
 
 ## Eval results
 
-Pending the first run.
+Two full runs on 22 December 2026 with `deepseek-flash`, **before** the fixes listed under them:
+
+| Measure | Sample intents (40) | Our multi-turn scenarios (10) |
+| --- | --- | --- |
+| Tasks passed | 38 and 37 | 10 and 10 |
+| Constraint violations | 1 and 1 | none |
+| Tool calls per task | 4.2 | 4.7 |
+| Reply time, median and 95th percentile | 2.2 s, 4.6 s | 3.0 s, 4.3 s |
+| Tokens per task, in and out | 28734, 349 | 28725, 365 |
+| Cost per task, at most | $0.0090 | $0.0091 |
+
+Where the runs differ, the last four rows show the second one.
+
+| What failed | What changed |
+| --- | --- |
+| "A dessert under 150" in Hyderabad, where there are none. After "you choose", Genie put a ₹272 dish in the cart. | `lib/agent/limits.ts` reads the price limit from the user's own words, and code adds it to every `add_to_cart` call. The model can no longer drop or raise it. |
+| Genie offered "fish curry" and "veg fried rice", which nobody sells. The first version of the evals passed this. We found it by reading the chats. | An empty search now returns `alternatives`: safe dishes really on sale within the same limits. The evals fail a reply that names one of the dishes Genie has made up before. |
+| Genie said nobody sells vada pav, when it was hidden for a peanut allergy. | Search returns `hidden_because`, for example "contains peanut". |
+| Two chats that broke off halfway, when the API failed, counted as passes. | An empty reply or an API error now fails the task. |
+
+A full run with these changes is still to do: our API credit ran out partway. The 20 intents that finished in that run all passed.
 
 `evals/judge.ts` scores each task from the raw dataset and never calls the app's own guardrails, so a bug there cannot hide itself. Five sample intents cannot be met with this data: nobody sells biryani in Pune or Delhi, or desserts in Mumbai or Hyderabad. For those, the agent passes only if it says so.
 
