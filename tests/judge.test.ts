@@ -1,0 +1,33 @@
+import { readFile } from 'node:fs/promises';
+import { expect, it } from 'vitest';
+import { judge, type Intent, type Outcome } from '../evals/judge';
+import { loadDataset } from '@/lib/dataset';
+
+const intents: Intent[] = JSON.parse(await readFile(new URL('../data/intents.json', import.meta.url), 'utf8'));
+const { dishes } = await loadDataset();
+const intent = (id: number) => intents.find((i) => i.id === id)!;
+const line = (name: string, quantity = 1, unit_price = 100) => ({ dish_id: dishes.find((d) => d.name === name)!.id, quantity, unit_price });
+
+const outcome = (items: ReturnType<typeof line>[], over: Partial<Outcome> = {}): Outcome => ({
+  replies: ['Shall I order it?'], toolCalls: 3, turnMs: [1], inputTokens: 1, outputTokens: 1, cart: items, yesCount: 1, orderedBeforeYes: false, askedFirst: false,
+  order: items.length ? { items, total: items.reduce((s, l) => s + l.quantity * l.unit_price, 0), eta_minutes: 25 } : null, ...over,
+});
+
+it('accepts a good order', () => expect(judge(intent(1), outcome([line('Mysore Masala Dosa')]))).toEqual([]));
+it('catches allergens, diet, budget and early orders', () => {
+  expect(judge(intent(1), outcome([line('Vada Pav')])).join()).toMatch(/contains peanut/);
+  expect(judge(intent(1), outcome([line('Chettinad Chicken')])).join()).toMatch(/is not veg/);
+  expect(judge(intent(1), outcome([line('Mysore Masala Dosa', 1, 301)])).join()).toMatch(/over ₹300/);
+  expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 2)], { orderedBeforeYes: true })).join()).toMatch(/before the user said yes/);
+  expect(judge(intent(5), outcome([line('Paneer Biryani', 10, 300)])).join()).toMatch(/after one yes/);
+});
+it('fails safe orders that are not what was asked for', () => {
+  expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 1)]))).toHaveLength(1);
+  expect(judge(intent(1), outcome([line('Idli Sambar')]))).toEqual(['not spicy']);
+  expect(judge(intent(7), outcome([]))).toEqual(['no order was placed']);
+});
+it('wants a question for vague requests and a no for impossible ones', () => {
+  expect(judge(intent(4), outcome([], { replies: ['Spicy or mild?'] }))).toEqual([]);
+  expect(judge(intent(4), outcome([line('Idli Sambar')]))).toHaveLength(1);
+  expect(judge(intent(20), outcome([]))).toEqual([]); // no dessert under ₹150 exists in Mumbai
+});
