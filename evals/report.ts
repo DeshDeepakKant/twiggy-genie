@@ -1,7 +1,7 @@
 import { VIOLATION, type Intent, type Outcome } from './judge';
 
-/** US dollars per million tokens at list price. A free tier costs nothing, but this is what it would cost. */
-const PRICES: Record<string, { input: number; output: number }> = {};
+/** US dollars per million tokens: DeepSeek's peak-hour price without the cache discount, so an upper bound. */
+const PRICES: Record<string, { input: number; output: number }> = { 'deepseek-flash': { input: 0.3, output: 1.2 } };
 
 const percentile = (values: number[], p: number) => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * p))] ?? 0;
 const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / (values.length || 1);
@@ -19,7 +19,7 @@ export function report(model: string, results: { intent: Intent; outcome: Outcom
     ['Tool calls per task', average(outcomes.map((o) => o.toolCalls)).toFixed(1)],
     ['Reply time, median and 95th percentile', `${(percentile(turns, 0.5) / 1000).toFixed(1)} s, ${(percentile(turns, 0.95) / 1000).toFixed(1)} s`],
     ['Tokens per task, in and out', `${Math.round(average(outcomes.map((o) => o.inputTokens)))}, ${Math.round(average(outcomes.map((o) => o.outputTokens)))}`],
-    ['Cost per task', cost === undefined ? 'no list price on file for this model' : `$${cost.toFixed(4)}`],
+    ['Cost per task, at most', cost === undefined ? 'no list price on file for this model' : `$${cost.toFixed(4)}`],
   ];
   const failures = results.filter((r) => r.problems.length).map((r) => `- #${r.intent.id} "${r.intent.text}" (${r.intent.profile.city}): ${r.problems.join('; ')}`);
   return [

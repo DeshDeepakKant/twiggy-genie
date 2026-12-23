@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   Browser["Genie web app"] -->|"/api/chat"| Agent["Genie agent"]
-  Agent <--> LLM["LLM (Gemini)"]
+  Agent <--> LLM["LLM (DeepSeek)"]
   Agent -->|"MCP, in memory"| MCP["Twiggy MCP server"]
   Claude["Claude, Cursor, ..."] -->|"MCP, /mcp + bearer token"| MCP
   Browser -->|"/api/cart, /api/orders"| Core

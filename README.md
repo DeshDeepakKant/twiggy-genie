@@ -96,4 +96,4 @@ Pending the first run.
 | What | Tool | How it was used |
 | --- | --- | --- |
 | Design, code, tests and docs | Claude Code | Wrote the first version of all of them from the contest brief |
-| Genie's replies | Gemini | The model behind the chat |
+| Genie's replies | DeepSeek (`deepseek-flash`) | The model behind the chat |
