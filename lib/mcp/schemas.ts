@@ -27,21 +27,28 @@ const dish = z.object({
   spice_level: z.number(), allergens: z.array(z.string()), rating: z.number(), eta_minutes: z.number(),
 });
 
+const hidden = {
+  hidden_unsafe_dishes: z.number().describe('Dishes that match and are on sale, but that this user must not eat. Say so. Do not say they are not sold.'),
+  hidden_because: z.array(z.string()).describe('Why they are held back, e.g. "contains peanut"'),
+};
+
 export const searchOutput = {
   exact_match: z.boolean().describe('False when no dish matched every word of the query, so these are the closest'),
   total_restaurants: z.number(),
-  hidden_unsafe_dishes: z.number().describe("Matches left out because of the user's diet or allergies"),
+  ...hidden,
   restaurants: z.array(z.object({
     restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), is_open: z.boolean(),
     open_hours: z.string(), travel_minutes: z.number(), dishes: z.array(dish),
   })),
+  alternatives: z.array(dish.extend({ restaurant_id: z.string(), restaurant_name: z.string(), cuisine: z.string() }))
+    .describe('Only when nothing matched: the closest safe dishes really on sale within the same limits. Suggest these by name. Ask before adding one.'),
 };
 
 export const menuInput = { restaurant_id: z.string(), ...requestLimits };
 export const menuOutput = {
   restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), is_open: z.boolean(),
   open_hours: z.string(), travel_minutes: z.number(),
-  hidden_unsafe_dishes: z.number(), dishes: z.array(dish),
+  ...hidden, dishes: z.array(dish),
 };
 
 export const cartEditInput = {

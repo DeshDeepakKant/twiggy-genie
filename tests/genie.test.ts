@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { isYes } from '@/lib/agent/consent';
 import { runGenie } from '@/lib/agent/genie';
 import { usuals } from '@/lib/agent/memory';
-import { addToCart } from '@/lib/cart';
+import { addToCart, viewCart } from '@/lib/cart';
 import { pool } from '@/lib/db';
 import { listOrders, previewOrder } from '@/lib/orders';
 import type { User } from '@/lib/types';
@@ -86,6 +86,10 @@ describe('place_order inside Genie', () => {
     await previewOrder(user);
     expect(await run('yes', [place, place])).toHaveLength(0);
     expect(await run('yes', [place])).toHaveLength(1);
+  });
+  it('holds the model to the price limit the user stated', async () => {
+    await run('something under 200', [add]); // paneer costs ₹240 and the model did not pass a limit
+    expect((await viewCart(user)).items).toEqual([]);
   });
   it('remembers what was ordered', async () => {
     await addToCart(user, { dish_id: 'd_paneer' });

@@ -40,7 +40,9 @@ describe('search', () => {
     const { call } = await session({ diet: 'veg' });
     expect(await call('search_restaurants', { query: 'paneer lasagne' })).toMatchObject({ exact_match: false, total_restaurants: 1 });
     expect((await call('search_restaurants', { query: 'Dosa Corner' })).restaurants.map((r: any) => r.name)).toEqual(['Dosa Corner']);
-    expect(await call('search_restaurants', { query: 'butter chicken' })).toMatchObject({ total_restaurants: 0, hidden_unsafe_dishes: 1 });
+    expect(await call('search_restaurants', { query: 'butter chicken' })).toMatchObject({ total_restaurants: 0, hidden_unsafe_dishes: 1, hidden_because: ['not veg'] });
+    const { alternatives } = await call('search_restaurants', { query: 'egg curry', max_price: 200 });
+    expect(alternatives.map((d: any) => d.dish_id).sort()).toEqual(['d_dal', 'd_dosa', 'd_peanut']); // safe, open and within the price
   });
   it('never shows unsafe dishes or restaurant descriptions', async () => {
     const { call } = await session({ diet: 'veg', allergens: ['Peanuts'] });

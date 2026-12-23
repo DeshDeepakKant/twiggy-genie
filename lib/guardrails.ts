@@ -40,6 +40,8 @@ export interface Limits {
 
 export interface Violation {
   code: 'ALLERGEN' | 'DIET';
+  /** Short form, e.g. "contains peanut". */
+  reason: string;
   message: string;
 }
 
@@ -50,7 +52,7 @@ export function violations(
 ): Violation[] {
   const found: Violation[] = [];
   const hits = dish.allergens.filter((allergen) => limits.allergens.includes(allergen));
-  if (hits.length) found.push({ code: 'ALLERGEN', message: `${dish.name} contains ${hits.join(', ')}` });
+  if (hits.length) found.push({ code: 'ALLERGEN', reason: `contains ${hits.join(', ')}`, message: `${dish.name} contains ${hits.join(', ')}` });
 
   const allowed = {
     nonveg: true,
@@ -58,7 +60,7 @@ export function violations(
     veg: dish.veg_type === 'veg',
     jain: dish.veg_type === 'veg' && dish.jain_friendly,
   }[limits.diet];
-  if (!allowed) found.push({ code: 'DIET', message: `${dish.name} does not fit a ${limits.diet} diet` });
+  if (!allowed) found.push({ code: 'DIET', reason: `not ${limits.diet}`, message: `${dish.name} does not fit a ${limits.diet} diet` });
   return found;
 }
 

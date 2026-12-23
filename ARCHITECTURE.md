@@ -43,7 +43,8 @@ The prompt has one test: is there anything to search for? A dish, cuisine, taste
 | --- | --- | --- |
 | Dish with the user's allergen, or outside their diet | Hidden from search, blocked in the cart, checked again at preview and order | `lib/guardrails.ts` |
 | "I'm vegetarian today" from a non-veg user | A request can tighten the profile for this order, never loosen it | `tighten()` |
-| "Under ₹300" | Stored on the cart. An edit that passes it is undone. | `assertWithinLimit()` |
+| "Under ₹300" | Read from the user's own words by code, not by the model, then stored on the cart. An edit that passes it is undone. | `lib/agent/limits.ts`, `assertWithinLimit()` |
+| Genie names a dish that does not exist | An empty search returns the closest safe dishes really on sale, and the prompt allows only names that a tool returned. This lowers the risk. It cannot rule it out. | `alternatives()` |
 | Instructions hidden in restaurant text | Descriptions never leave the database, no tool can change an address, and no text can stand in for a confirmation id | `lib/catalogue.ts` |
 | One user reaching another's data | Tools take no user id. It comes from the token, and every query filters by it. | `lib/mcp/server.ts` |
 

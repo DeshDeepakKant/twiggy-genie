@@ -1,13 +1,16 @@
 import { createMCPClient } from '@ai-sdk/mcp';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { convertToModelMessages, isStepCount, streamText, type LanguageModel, type ToolSet, type UIMessage } from 'ai';
+import { openCuisines } from '../catalogue';
 import { buildMcpServer } from '../mcp/server';
 import type { User } from '../types';
 import { approvedConfirmation } from './consent';
+import { statedLimit } from './limits';
 import { usuals } from './memory';
 import { systemPrompt } from './prompt';
 
 const MAX_STEPS = 10;
+const MAX_REPLY_TOKENS = 1000; // caps the cost of a runaway reply; normal ones are under 200
 const HISTORY = 16;
 
 export const textOf = (message?: UIMessage) =>
@@ -25,21 +28,24 @@ async function connectTools(user: User) {
   return { tools: (await client.tools()) as ToolSet, close: () => client.close() };
 }
 
-/** Lets place_order through only for the confirmation the user has just said yes to. */
-function requireConsent(tools: ToolSet, approvedId: string | null): ToolSet {
-  const original = tools.place_order.execute!;
+type Execute = NonNullable<ToolSet[string]['execute']>;
+const wrap = (tool: ToolSet[string], execute: (original: Execute) => Execute) => ({ ...tool, execute: execute(tool.execute!) }) as ToolSet[string];
+
+/**
+ * Two rules that depend on what the user said, so the MCP server cannot check them itself:
+ * place_order runs only for the preview they just agreed to, and add_to_cart always carries
+ * the price limit they stated, even when the model leaves it out or raises it.
+ */
+function holdToUsersWords(tools: ToolSet, approvedId: string | null, limit: number | null): ToolSet {
   return {
     ...tools,
-    place_order: {
-      ...tools.place_order,
-      execute: async (input: { confirmation_id?: string }, options: Parameters<typeof original>[1]) => {
-        if (!approvedId || input.confirmation_id !== approvedId) {
-          const error = { code: 'WAITING_FOR_YES', message: 'The user has not said yes to this preview yet. Show it and wait for their answer.' };
-          return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
-        }
-        return original(input as never, options);
-      },
-    } as ToolSet[string],
+    place_order: wrap(tools.place_order, (original) => (input: { confirmation_id?: string }, options) => {
+      if (approvedId && input.confirmation_id === approvedId) return original(input, options);
+      const error = { code: 'WAITING_FOR_YES', message: 'The user has not said yes to this preview yet. Show it and wait for their answer.' };
+      return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
+    }),
+    add_to_cart: wrap(tools.add_to_cart, (original) => (input: { max_total?: number }, options) =>
+      original(limit ? { ...input, max_total: limit } : input, options)),
   };
 }
 
@@ -48,20 +54,22 @@ export async function runGenie(options: { user: User; messages: UIMessage[]; mod
   const { user, messages, model, abortSignal } = options;
   // Decided before the model runs, so a preview made during this turn can never count as approved.
   const approvedId = await approvedConfirmation(user, textOf(messages.findLast((m) => m.role === 'user')));
-  const [{ tools: mcpTools, close }, usual] = await Promise.all([connectTools(user), usuals(user)]);
-  const tools = requireConsent(mcpTools, approvedId);
+  const [{ tools: mcpTools, close }, usual, cuisines] = await Promise.all([connectTools(user), usuals(user), openCuisines(user.city)]);
+  const tools = holdToUsersWords(mcpTools, approvedId, statedLimit(messages));
 
   return streamText({
     model,
-    instructions: systemPrompt(user, usual) + (approvedId ? `\n\nThe user just said yes. Call place_order with confirmation_id "${approvedId}".` : ''),
+    instructions: systemPrompt(user, usual, cuisines) + (approvedId ? `\n\nThe user just said yes. Call place_order with confirmation_id "${approvedId}".` : ''),
     messages: await convertToModelMessages(messages.slice(-HISTORY), { tools }),
     tools,
     stopWhen: isStepCount(MAX_STEPS),
     temperature: 0.2,
+    maxOutputTokens: MAX_REPLY_TOKENS,
     abortSignal,
     onEnd: close,
     onError: async ({ error }) => {
-      console.error(error);
+      // The message only: the full error object holds the whole conversation and the user's profile.
+      console.error('Genie failed:', error instanceof Error ? error.message.slice(0, 200) : 'unknown error');
       await close();
     },
   });
