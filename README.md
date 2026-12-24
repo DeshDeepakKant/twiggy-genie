@@ -86,7 +86,7 @@ For your own account, use **Settings → Create token**. Then:
 
 ## Eval results
 
-Three runs on 22 December 2026, each after fixing what the one before it found. The model is DeepSeek V4.1 Flash: from DeepSeek directly in run 1, through OpenRouter since.
+Three runs on 22 December 2026, each after fixing what the one before it found. The model is DeepSeek V4.1 Flash: from DeepSeek directly in run 1, through OpenRouter since. Run 1 is the weaker of two runs of the same version.
 
 | Measure | Run 1 | Run 2 | Run 3 |
 | --- | --- | --- | --- |
