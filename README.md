@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+**Live: https://twiggy-genie-kohl.vercel.app** (use a [test login](#test-logins), or sign up)
+
 Order food by asking for it, in Twiggy's own chat or from any AI assistant that supports MCP.
 
 > "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian."
