@@ -30,6 +30,10 @@ npm run dev                 # http://localhost:3000
 | `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. Costs up to $0.45 in API credit. `-- --only 3,34,swap` runs a few. |
 | `npm run smoke -- <url>` | Checks the required contract on a running site |
 
+## Deploy it
+
+On Vercel, import the repository, connect a Postgres database so that `DATABASE_URL` is set, and add `LLM_API_KEY`. The build command in `vercel.json` creates the tables and loads the dataset before each build. Both steps are safe to repeat. Then check the result with `npm run smoke -- https://<your-app>`.
+
 ## Test logins
 
 | Email | Password | Profile |

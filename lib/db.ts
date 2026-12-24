@@ -1,3 +1,4 @@
+import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
 
 // Reuse one pool across hot reloads and warm serverless invocations.
@@ -7,7 +8,11 @@ export function pool(): pg.Pool {
   if (!globalForPg.pool) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is not set');
-    globalForPg.pool = new pg.Pool({ connectionString, max: 5, idleTimeoutMillis: 10_000 });
+    const created = new pg.Pool({ connectionString, max: 5, idleTimeoutMillis: 10_000 });
+    // A sleeping database closes idle connections. Without a listener, Node treats that as a crash.
+    created.on('error', (error) => console.error('Idle database connection closed:', error.message));
+    attachDatabasePool(created); // on Vercel: closes idle connections before the function is frozen
+    globalForPg.pool = created;
   }
   return globalForPg.pool;
 }
