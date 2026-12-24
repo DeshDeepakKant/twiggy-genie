@@ -7,6 +7,7 @@ flowchart LR
   Agent -->|"MCP, in memory"| MCP["Twiggy MCP server"]
   Claude["Claude, Cursor, ..."] -->|"MCP, /mcp + bearer token"| MCP
   Browser -->|"/api/cart, /api/orders"| Core
+  Friend["Friend with a share link"] -->|"/api/group/code"| Core
   MCP --> Core["Commerce core + guardrails"]
   Core --> DB[("Postgres")]
 ```
@@ -36,6 +37,15 @@ That proves there was a preview, not that a person said yes. Inside Genie we can
 ## How Genie decides to ask or act
 
 The prompt has one test: is there anything to search for? A dish, cuisine, taste or limit means act. "Something nice", or "make it two" with an empty cart, means ask one question. A wrong guess is cheap, because nothing is ordered until the user has seen a preview.
+
+## Group orders
+
+"Order with friends" puts a random code on the cart. Anyone with the link can see that one cart and add dishes to it. They cannot remove dishes, preview or order.
+
+- A friend's dish goes through the same `add_to_cart` code, so the host's diet, allergies and price limit hold. The friend's own diet and allergies are checked on top.
+- Adding a dish changes the cart version. If the host had already seen a preview, its confirmation id stops working and Genie shows the new total before asking again.
+- The code is checked while the cart is locked. A friend who is a moment too late gets "closed", not a new cart.
+- Friends' names are typed by strangers, so they are shown on the web page only and never reach a model.
 
 ## Guardrails
 
@@ -73,6 +83,8 @@ erDiagram
 | The MCP server keeps no session | Any instance can answer any request | It cannot push messages to clients |
 | Genie talks to the MCP server in memory | Same protocol and checks without a network hop | Genie does not exercise the HTTP layer. The tests and smoke script do. |
 | One restaurant per cart | One kitchen and one rider give one honest delivery time | No mixed orders |
+| When the API credit runs out, a free model answers | A slower chat is better than none | About 50 calls a day, and its host may keep the text |
+| Friends can add dishes but not remove them | A name is not a login, so we cannot tell whose dish is whose | A mistake has to be fixed by the host |
 | A user's position is the middle of their city | There is no map or geocoder | Delivery times are the same across a city |
 | Travel = straight line × 1.3 at 25 km/h | Simple and explainable | Ignores traffic |
 | Yes is recognised by a word list, not a model | Predictable, testable, cannot be talked round | An unusual yes gets asked again |

@@ -12,6 +12,8 @@ Three pieces in one Next.js app:
 - **MCP server** at `/mcp`: eight tools over Streamable HTTP, with one bearer token per user.
 - **Genie**: a streaming chat that uses those same MCP tools, with a tool trace, a live cart and live order tracking.
 
+Friends can join an order too: press **Order with friends** in the cart and share the link. They need no account.
+
 Safety does not depend on the model. Allergies, diet, the user's price limit and the "yes" before ordering are checked in code. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
 
 ## Run it
@@ -30,7 +32,7 @@ npm run dev                 # http://localhost:3000
 | --- | --- |
 | `npm test` | Tests, against the database in `TEST_DATABASE_URL`. It is wiped each run, and its name must contain "test". |
 | `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. Costs about $0.10 in API credit. `-- --only 3,34,swap` runs a few. |
-| `npm run smoke -- <url>` | Checks the required contract on a running site |
+| `npm run smoke -- <url>` | Checks the required contract and a group order on a running site |
 
 ## Deploy it
 
@@ -75,14 +77,19 @@ For your own account, use **Settings → Create token**. Then:
 | --- | --- | --- |
 | M1 | Auth and profile | Done |
 | M2 | Commerce API | Done |
-| M3 | MCP server | Done. Works in MCP Inspector and with the official MCP client. Not yet tried in Claude Desktop or Cursor. |
-| M4 | Genie agent | Done. Tested with the real model from the command line. The chat page has only been tried with a scripted model. |
+| M3 | MCP server | Done. The live server works in MCP Inspector and with the official MCP client. Not yet tried in Claude Desktop or Cursor. |
+| M4 | Genie agent | Done. Ordering, "make it two" and "yes" also checked in a browser on the live chat page. |
 | M5 | Guardrails in code | Done |
 | M6 | Evals | Done. The scenarios need one more run on the latest version, see below. |
 | G1 | Streaming with a tool trace | Done |
 | G2 | Preference memory | Done: "my usual" comes from past orders |
 | G3 | Live tracking in the chat | Done, with server-sent events |
-| Bonus | Voice, Hinglish, time-of-day ideas | Built. Voice needs a browser with speech recognition, such as Chrome. |
+| Bonus | Group orders by share link | Done. Checked on the live site with two browsers. |
+| Bonus | Voice, Hinglish, time-of-day ideas | Built. Voice needs a browser with speech recognition, such as Chrome, and has not been tried with a real microphone. |
+
+## When the API credit runs out
+
+The live chat then switches to a free model (`LLM_FREE_MODEL`), because an empty account would otherwise mean no chat at all. It is slower and allows about 50 calls a day, which is roughly 5 to 8 orders. Free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals never switch: with no credit they fail, so the numbers below are only ever from the model they name.
 
 ## Eval results
 
@@ -98,7 +105,7 @@ Three runs on 22 December 2026, each after fixing what the one before it found. 
 | Tokens per sample intent, in and out | 28734, 349 | 24388, 337 | 26344, 364 |
 | Cost per sample intent, at most | $0.0090 | $0.0077 | $0.0083 |
 
-The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in Hinglish, failed for a real reason, listed last below. That fix has a test, but the scenarios have not been run with the model since. `evals/results/` holds run 2, the latest complete one.
+The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in Hinglish, failed for a real reason, listed last below. That fix has a test, and the same kind of request worked on the live site on 26 December with the free model, but the scenarios have not been run again with DeepSeek. `evals/results/` holds run 2, the latest complete one.
 
 "At most" uses the highest price we allow (`MAX_PRICE`). Run 2 really cost about $0.09 for all 50 tasks.
 
@@ -126,4 +133,4 @@ The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in
 | What | Tool | How it was used |
 | --- | --- | --- |
 | Design, code, tests and docs | Claude Code | Wrote the first version of all of them from the contest brief |
-| Genie's replies | DeepSeek V4.1 Flash, through OpenRouter | The model behind the chat |
+| Genie's replies | DeepSeek V4.1 Flash, through OpenRouter. Nemotron 3.5 Super VL when there is no credit. | The model behind the chat |
