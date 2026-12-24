@@ -110,3 +110,7 @@ CREATE TABLE IF NOT EXISTS chat_turns (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_turns_user ON chat_turns(user_id, created_at);
+
+-- Group orders. The code is the secret in the share link. It goes when the cart is emptied or ordered.
+ALTER TABLE carts ADD COLUMN IF NOT EXISTS group_code text UNIQUE;
+ALTER TABLE cart_items ADD COLUMN IF NOT EXISTS added_by text[] NOT NULL DEFAULT '{}';  -- friends' names, UNTRUSTED: never sent to a model

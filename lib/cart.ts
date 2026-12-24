@@ -12,9 +12,10 @@ interface CartRow {
   extra_allergens: string[];
   diet_override: Diet | null;
   max_total: number | null;
+  group_code: string | null;
 }
 
-type CartLine = Dish & { quantity: number };
+type CartLine = Dish & { quantity: number; added_by: string[] };
 
 export interface LoadedCart {
   row: CartRow;
@@ -39,7 +40,7 @@ async function lockCart(user: User, db: Db): Promise<CartRow> {
 export async function loadCart(user: User, db: Db): Promise<LoadedCart> {
   const row = await lockCart(user, db);
   const lines = await rows<CartLine>(
-    `SELECT d.*, c.quantity FROM cart_items c JOIN dishes d ON d.id = c.dish_id
+    `SELECT d.*, c.quantity, c.added_by FROM cart_items c JOIN dishes d ON d.id = c.dish_id
      WHERE c.user_id = $1 ORDER BY c.added_at, d.id`,
     [user.id],
     db,
@@ -94,7 +95,7 @@ export interface CartEdit {
 async function empty(user: User, db: Db) {
   await rows('DELETE FROM cart_items WHERE user_id = $1', [user.id], db);
   await rows(
-    `UPDATE carts SET restaurant_id = NULL, extra_allergens = '{}', diet_override = NULL, max_total = NULL,
+    `UPDATE carts SET restaurant_id = NULL, extra_allergens = '{}', diet_override = NULL, max_total = NULL, group_code = NULL,
        version = version + 1, updated_at = now() WHERE user_id = $1`,
     [user.id],
     db,
@@ -102,8 +103,15 @@ async function empty(user: User, db: Db) {
 }
 export { empty as emptyCart };
 
+/** A friend adding to someone else's cart through a share link. */
+export interface Guest {
+  code: string;
+  name: string;
+  limits: { diet?: Diet; allergens: string[] };
+}
+
 /** Add a dish, set its quantity (0 removes it), or swap it for another. All or nothing. */
-export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
+export async function addToCart(user: User, edit: CartEdit, guest?: Guest): Promise<CartView> {
   return tx(async (db) => {
     const quantity = edit.quantity ?? 1;
     const [dish] = await rows<Dish>('SELECT * FROM dishes WHERE id = $1', [edit.dish_id], db);
@@ -112,6 +120,8 @@ export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
     await lockCart(user, db);
     if (edit.start_new_cart) await empty(user, db);
     let cart = await loadCart(user, db);
+    // Checked under the cart lock, so a late friend cannot start a new cart after the order is placed.
+    if (guest && cart.row.group_code !== guest.code) throw new AppError('GROUP_CLOSED', 'This group order is closed', 404);
 
     if (edit.mode === 'set' && quantity === 0) {
       await rows('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2', [user.id, dish.id], db);
@@ -127,7 +137,7 @@ export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
     if (restaurant.city.toLowerCase() !== user.city.toLowerCase()) {
       throw new AppError('OUT_OF_AREA', `${restaurant.name} does not deliver to ${user.city}`, 409);
     }
-    assertSafe(cart.limits, [dish]);
+    assertSafe(guest ? tighten(cart.limits, guest.limits) : cart.limits, [dish]);
 
     if (edit.replace_dish_id) {
       const old = cart.lines.find((line) => line.id === edit.replace_dish_id);
@@ -150,9 +160,10 @@ export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
     const next = edit.mode === 'set' ? quantity : current + quantity;
     if (next > MAX_QUANTITY) throw new AppError('BAD_QUANTITY', `At most ${MAX_QUANTITY} of one dish per order`);
     await rows(
-      `INSERT INTO cart_items (user_id, dish_id, quantity) VALUES ($1, $2, $3)
-       ON CONFLICT (user_id, dish_id) DO UPDATE SET quantity = EXCLUDED.quantity`,
-      [user.id, dish.id, next],
+      `INSERT INTO cart_items AS c (user_id, dish_id, quantity, added_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, dish_id) DO UPDATE
+       SET quantity = EXCLUDED.quantity, added_by = ARRAY(SELECT DISTINCT unnest(c.added_by || EXCLUDED.added_by))`,
+      [user.id, dish.id, next, guest ? [guest.name] : []],
       db,
     );
     await rows('UPDATE carts SET restaurant_id = $2 WHERE user_id = $1', [user.id, restaurant.id], db);

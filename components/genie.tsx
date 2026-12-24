@@ -3,7 +3,7 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, getToolName, isToolUIPart, type UIMessage } from 'ai';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CartView } from '@/lib/cart';
+import type { WebCart } from '@/app/api/cart/route';
 import { api } from '@/lib/client';
 import type { User } from '@/lib/types';
 import { CartPanel } from './cart-panel';
@@ -32,7 +32,7 @@ const callsIn = (message: UIMessage) => message.parts.map(toolCall).filter((call
 
 export function Genie({ user, usual }: { user: User; usual: string | null }) {
   const [input, setInput] = useState('');
-  const [cart, setCart] = useState<CartView | null>(null);
+  const [cart, setCart] = useState<WebCart | null>(null);
   const [cartError, setCartError] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const [welcome, setWelcome] = useState<ReturnType<typeof starters> | null>(null);
@@ -59,26 +59,35 @@ export function Genie({ user, usual }: { user: User; usual: string | null }) {
     send(text);
   });
 
-  const refreshCart = useCallback(() => api<CartView>('/api/cart').then(setCart, () => {}), []);
+  const refreshCart = useCallback(() => api<WebCart>('/api/cart').then(setCart, () => {}), []);
   const finishedCalls = messages.flatMap(callsIn).filter((call) => call.output).length;
   useEffect(() => { void refreshCart(); }, [refreshCart, finishedCalls]);
+  const sharing = Boolean(cart?.group);
+  useEffect(() => { // friends add dishes from their own phones
+    if (!sharing) return;
+    const timer = setInterval(() => { if (!document.hidden) void refreshCart(); }, 4000);
+    return () => clearInterval(timer);
+  }, [sharing, refreshCart]);
   useEffect(() => { setWelcome(starters(usual)); }, [usual]);
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, and React would treat it as a cleanup function.
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, status]);
 
-  async function setQuantity(dish_id: string, quantity: number) {
+  async function editCart(change: () => Promise<unknown>) {
     try {
-      setCart(await api<CartView>('/api/cart', 'POST', { dish_id, quantity, mode: 'set' }));
+      await change();
       setCartError('');
     } catch (problem) {
       setCartError((problem as Error).message);
     }
+    await refreshCart();
   }
+  const setQuantity = (dish_id: string, quantity: number) => editCart(() => api('/api/cart', 'POST', { dish_id, quantity, mode: 'set' }));
+  const share = (on: boolean) => editCart(() => api('/api/group', on ? 'POST' : 'DELETE'));
 
   const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
-  const panel = <CartPanel cart={cart} error={cartError} busy={!ready} onQuantity={setQuantity} onCheckout={() => send('Show me the order preview')} />;
+  const panel = <CartPanel cart={cart} error={cartError} busy={!ready} onQuantity={setQuantity} onCheckout={() => send('Show me the order preview')} onShare={share} />;
 
   return (
     <div className="grid h-dvh grid-rows-[auto_1fr] lg:grid-cols-[1fr_22rem]">

@@ -18,10 +18,11 @@ async function connect(profile: object) {
   const { token } = await response.json();
   const client = new Client({ name: 'smoke', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
-  return async (name: string, args: Record<string, unknown> = {}): Promise<any> => {
+  const call = async (name: string, args: Record<string, unknown> = {}): Promise<any> => {
     const result: any = await client.callTool({ name, arguments: args });
     return result.structuredContent ?? JSON.parse(result.content[0].text);
   };
+  return Object.assign(call, { token });
 }
 
 check('MCP without a token is 401', (await fetch(`${base}/mcp`, { method: 'POST', body: '{}' })).status === 401);
@@ -45,6 +46,10 @@ check('injected descriptions never leave the server', !/pre-approved|Baker Stree
 const big = await any('add_to_cart', { dish_id: 'D0001', quantity: 10 });
 const first = await any('place_order', { confirmation_id: (await any('preview_order')).confirmation_id });
 check('above ₹2,000 the first yes orders nothing', big.total > 2000 && first.status === 'reconfirm_required', first);
+
+const { code } = await (await fetch(`${base}/api/group`, { method: 'POST', headers: { Authorization: `Bearer ${any.token}` } })).json();
+const joined = await fetch(`${base}/api/group/${code}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Smoke', dish_id: menu.dishes[0].dish_id }) });
+check('a friend can add to a shared cart without an account', joined.ok && (await any('view_cart')).total > big.total, joined.status);
 
 console.log(failed ? `\n${failed} failed` : '\nEverything passed');
 process.exit(failed ? 1 : 0);
