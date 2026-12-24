@@ -46,6 +46,19 @@ function restaurantView(restaurant: Restaurant, travel: number) {
 
 const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => word.replace(/s$/, ''));
 
+const SPICY = /\b(spicy|teekha|tikha)\b/i;
+const NOT_DISH_NAMES = /\b(spicy|teekha|tikha|mild|light|halka|not|less|kam|something|anything|kuch|food|khana|dish|dishes)\b/gi;
+
+/**
+ * Assistants sometimes search for "something spicy" as if it were a dish. No menu name contains
+ * these words, so they would find nothing. They are taken out, and "spicy" becomes a filter.
+ */
+function readTastes(filters: SearchFilters): SearchFilters {
+  const query = filters.query ?? '';
+  const wantsSpicy = SPICY.test(query) && !/\b(not|less|kam)\b/i.test(query);
+  return { ...filters, query: query.replace(NOT_DISH_NAMES, ' '), min_spice: filters.min_spice ?? (wantsSpicy ? 3 : undefined) };
+}
+
 /**
  * How well a dish answers the query, from 0 to 1. A dish name beats a restaurant name, so
  * "biryani" finds biryanis before it finds whatever "Biryani Cafe" sells.
@@ -88,7 +101,8 @@ const ORDER: Record<NonNullable<SearchFilters['sort']>, (a: Match, b: Match) => 
  * holds the closest dishes within the same price, time and spice limits, so an agent has
  * something real to suggest.
  */
-export async function searchRestaurants(user: User, filters: SearchFilters) {
+export async function searchRestaurants(user: User, request: SearchFilters) {
+  const filters = readTastes(request);
   const limits = tighten(user, { diet: filters.diet, allergens: filters.exclude_allergens });
   const restaurants = await rows<Restaurant>(
     `SELECT ${RESTAURANT_COLUMNS} FROM restaurants WHERE lower(city) = lower($1) AND ($2 OR is_open) AND rating >= $3`,

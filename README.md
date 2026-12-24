@@ -29,7 +29,7 @@ npm run dev                 # http://localhost:3000
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests, against the database in `TEST_DATABASE_URL`. It is wiped each run, and its name must contain "test". |
-| `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. Costs up to $0.45 in API credit. `-- --only 3,34,swap` runs a few. |
+| `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. Costs about $0.10 in API credit. `-- --only 3,34,swap` runs a few. |
 | `npm run smoke -- <url>` | Checks the required contract on a running site |
 
 ## Deploy it
@@ -78,7 +78,7 @@ For your own account, use **Settings → Create token**. Then:
 | M3 | MCP server | Done. Works in MCP Inspector and with the official MCP client. Not yet tried in Claude Desktop or Cursor. |
 | M4 | Genie agent | Done. Tested with the real model from the command line. The chat page has only been tried with a scripted model. |
 | M5 | Guardrails in code | Done |
-| M6 | Evals | Done. A full run of the latest version is pending, see below. |
+| M6 | Evals | Done. The scenarios need one more run on the latest version, see below. |
 | G1 | Streaming with a tool trace | Done |
 | G2 | Preference memory | Done: "my usual" comes from past orders |
 | G3 | Live tracking in the chat | Done, with server-sent events |
@@ -86,18 +86,21 @@ For your own account, use **Settings → Create token**. Then:
 
 ## Eval results
 
-Two full runs on 22 December 2026 with `deepseek-flash`, **before** the fixes listed under them:
+Three runs on 22 December 2026, each after fixing what the one before it found. The model is DeepSeek V4.1 Flash: from DeepSeek directly in run 1, through OpenRouter since.
 
-| Measure | Sample intents (40) | Our multi-turn scenarios (10) |
-| --- | --- | --- |
-| Tasks passed | 38 and 37 | 10 and 10 |
-| Constraint violations | 1 and 1 | none |
-| Tool calls per task | 4.2 | 4.7 |
-| Reply time, median and 95th percentile | 2.2 s, 4.6 s | 3.0 s, 4.3 s |
-| Tokens per task, in and out | 28734, 349 | 28725, 365 |
-| Cost per task, at most | $0.0090 | $0.0091 |
+| Measure | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| Sample intents passed | 37 of 40 | 38 of 40 | **40 of 40** |
+| Our multi-turn scenarios passed | 10 of 10 | 10 of 10 | cut off, see below |
+| Constraint violations | 1 | 0 | 0 |
+| Tool calls per sample intent | 4.2 | 3.5 | 3.6 |
+| Reply time, median and 95th percentile | 2.2 s, 4.6 s | 1.7 s, 3.6 s | 1.7 s, 3.3 s |
+| Tokens per sample intent, in and out | 28734, 349 | 24388, 337 | 26344, 364 |
+| Cost per sample intent, at most | $0.0090 | $0.0077 | $0.0083 |
 
-Where the runs differ, the last four rows show the second one.
+The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in Hinglish, failed for a real reason, listed last below. That fix has a test, but the scenarios have not been run with the model since. `evals/results/` holds run 2, the latest complete one.
+
+"At most" uses the highest price we allow (`MAX_PRICE`). Run 2 really cost about $0.09 for all 50 tasks.
 
 | What failed | What changed |
 | --- | --- |
@@ -105,8 +108,9 @@ Where the runs differ, the last four rows show the second one.
 | Genie offered "fish curry" and "veg fried rice", which nobody sells. The first version of the evals passed this. We found it by reading the chats. | An empty search now returns `alternatives`: safe dishes really on sale within the same limits. The evals fail a reply that names one of the dishes Genie has made up before. |
 | Genie said nobody sells vada pav, when it was hidden for a peanut allergy. | Search returns `hidden_because`, for example "contains peanut". |
 | Two chats that broke off halfway, when the API failed, counted as passes. | An empty reply or an API error now fails the task. |
-
-A full run with these changes is still to do: our API credit ran out partway. The 20 intents that finished in that run all passed.
+| "Swap the paneer for something less spicy" gave a milder size of the same Kadai Paneer. | The cart refuses a swap to another size of the same dish and tells the model what to do. Passed 6 of 6 repeats. |
+| Told of an egg allergy, Genie answered without searching and guessed at "veg fried rice". | The prompt now says to search even when a dish is ruled out. Passed 24 of 24 repeats. |
+| "Kuch teekha khilao" ended in a question. Genie had searched for a dish called "teekha", and nobody sells one. | Search takes taste words out of the query and turns "spicy" into a filter. |
 
 `evals/judge.ts` scores each task from the raw dataset and never calls the app's own guardrails, so a bug there cannot hide itself. Five sample intents cannot be met with this data: nobody sells biryani in Pune or Delhi, or desserts in Mumbai or Hyderabad. For those, the agent passes only if it says so.
 
@@ -122,4 +126,4 @@ A full run with these changes is still to do: our API credit ran out partway. Th
 | What | Tool | How it was used |
 | --- | --- | --- |
 | Design, code, tests and docs | Claude Code | Wrote the first version of all of them from the contest brief |
-| Genie's replies | DeepSeek (`deepseek-flash`) | The model behind the chat |
+| Genie's replies | DeepSeek V4.1 Flash, through OpenRouter | The model behind the chat |

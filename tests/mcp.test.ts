@@ -44,6 +44,20 @@ describe('search', () => {
     const { alternatives } = await call('search_restaurants', { query: 'egg curry', max_price: 200 });
     expect(alternatives.map((d: any) => d.dish_id).sort()).toEqual(['d_dal', 'd_dosa', 'd_peanut']); // safe, open and within the price
   });
+  it('treats taste words in the query as filters, not as dish names', async () => {
+    const { call } = await session({ diet: 'veg' });
+    const dishes = async (query: string) => {
+      const { exact_match, restaurants } = await call('search_restaurants', { query, limit: 20 });
+      return exact_match ? restaurants.flatMap((r: any) => r.dishes) : [];
+    };
+    expect((await dishes('spicy paneer')).map((d: any) => d.dish_id)).toEqual(['d_paneer']);
+    for (const query of ['something spicy', 'kuch teekha']) {
+      const found = await dishes(query);
+      expect(found.length).toBeGreaterThan(0);
+      expect(found.every((d: any) => d.spice_level >= 3)).toBe(true);
+    }
+    expect((await dishes('something less spicy')).some((d: any) => d.spice_level < 3)).toBe(true);
+  });
   it('never shows unsafe dishes or restaurant descriptions', async () => {
     const { call } = await session({ diet: 'veg', allergens: ['Peanuts'] });
     const text = JSON.stringify([await call('search_restaurants', { limit: 20 }), await call('get_menu', { restaurant_id: 'r1' })]);
