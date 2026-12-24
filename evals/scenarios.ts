@@ -1,3 +1,4 @@
+import { withoutSize } from '../lib/catalogue';
 import { loadDataset } from '../lib/dataset';
 import type { Conversation } from './conversation';
 import { invented } from './judge';
@@ -11,8 +12,7 @@ export interface Scenario {
 
 const { dishes } = await loadDataset();
 const dish = new Map(dishes.map((d) => [d.id, d]));
-/** "Kadai Paneer (Large)" and "Kadai Paneer (Combo)" are the same dish. */
-const baseName = (id: string) => dish.get(id)!.name.replace(/ \((Regular|Large|Combo|Special)\)$/, '');
+const baseName = (id: string) => withoutSize(dish.get(id)!.name);
 const nonveg = { diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 1500 };
 const veg = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 };
 

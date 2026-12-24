@@ -81,6 +81,14 @@ describe('cart', () => {
     expect((await call('add_to_cart', { dish_id: 'd_dal' })).error.code).toBe('OVER_BUDGET');
     expect((await call('view_cart')).total).toBe(240);
   });
+  it('does not accept another size of the same dish as a swap', async () => {
+    const { call } = await session();
+    await call('add_to_cart', { dish_id: 'd_dal' });
+    expect((await call('add_to_cart', { dish_id: 'd_dal_l', replace_dish_id: 'd_dal' })).error.code).toBe('SAME_DISH');
+    // The way the message suggests for someone who did ask for a larger one.
+    await call('add_to_cart', { dish_id: 'd_dal', mode: 'set', quantity: 0 });
+    expect((await call('add_to_cart', { dish_id: 'd_dal_l' })).items.map((i: any) => i.dish_id)).toEqual(['d_dal_l']);
+  });
   it('leaves the cart alone when a swap fails', async () => {
     const { call } = await session({ allergens: ['peanut'] });
     await call('add_to_cart', { dish_id: 'd_dal' });

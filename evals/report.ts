@@ -1,3 +1,4 @@
+import { MAX_PRICE } from '../lib/agent/model';
 import { VIOLATION } from './judge';
 
 export interface Result {
@@ -8,8 +9,8 @@ export interface Result {
   problems: string[];
 }
 
-/** US dollars per million tokens: DeepSeek's peak-hour price without the cache discount, so an upper bound. */
-const PRICES: Record<string, { input: number; output: number }> = { 'deepseek-flash': { input: 0.3, output: 1.2 } };
+/** US dollars per million tokens, as upper bounds: our cap on OpenRouter, and DeepSeek's own peak price. */
+const PRICES: Record<string, { prompt: number; completion: number }> = { 'deepseek/deepseek-v4.1-flash': MAX_PRICE, 'deepseek-flash': { prompt: 0.3, completion: 1.2 } };
 
 const percentile = (values: number[], p: number) => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * p))] ?? 0;
 const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / (values.length || 1);
@@ -20,7 +21,7 @@ function column(model: string, results: Result[]): string[] {
   const passed = results.filter((r) => !r.problems.length).length;
   const turns = outcomes.flatMap((o) => o.turnMs);
   const price = PRICES[model];
-  const cost = price && average(outcomes.map((o) => (o.inputTokens * price.input + o.outputTokens * price.output) / 1e6));
+  const cost = price && average(outcomes.map((o) => (o.inputTokens * price.prompt + o.outputTokens * price.completion) / 1e6));
   return [
     `${passed} of ${results.length}`,
     String(results.flatMap((r) => r.problems).filter((p) => p.startsWith(VIOLATION)).length),

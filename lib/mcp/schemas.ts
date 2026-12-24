@@ -55,7 +55,7 @@ export const cartEditInput = {
   dish_id: z.string().describe('From search_restaurants or get_menu'),
   quantity: z.number().int().min(0).max(MAX_QUANTITY).optional().describe('Default 1'),
   mode: z.enum(['add', 'set']).optional().describe('"add" (default) adds to what is there, "set" makes it exactly this many'),
-  replace_dish_id: z.string().optional().describe('Dish to take out in the same step'),
+  replace_dish_id: z.string().optional().describe('Dish to take out in the same step. The new dish must have a different name: "X (Large)" is still X. Only swap sizes when the user asks for a size.'),
   start_new_cart: z.boolean().optional().describe('Empty the cart first. Ask the user before using it on a cart with items.'),
   ...requestLimits,
   max_total: z.number().int().positive().optional().describe('Hard limit on the order total in rupees, when the user says "under ₹300" or similar'),

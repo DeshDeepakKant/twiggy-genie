@@ -127,12 +127,15 @@ export async function searchRestaurants(user: User, filters: SearchFilters) {
   };
 }
 
+/** "Kadai Paneer (Large)" and "Kadai Paneer (Combo)" are the same dish. */
+export const withoutSize = (name: string) => name.replace(/ \((Regular|Large|Combo|Special)\)$/, '');
+
 /** Up to three different dishes: most words in common first, then the same cuisine, then the usual order. */
 function alternatives(safe: Match[], wanted: Match[], best: (a: Match, b: Match) => number) {
   const cuisines = new Set(wanted.map((match) => match.restaurant.cuisine));
   const sameCuisine = (match: Match) => Number(cuisines.has(match.restaurant.cuisine));
   const ranked = safe.sort((a, b) => b.score - a.score || sameCuisine(b) - sameCuisine(a) || best(a, b));
-  const byDish = Map.groupBy(ranked, (match) => match.name.replace(/ \(\w+\)$/, '')); // one size of each
+  const byDish = Map.groupBy(ranked, (match) => withoutSize(match.name)); // one size of each
   return [...byDish.values()].slice(0, 3).map(([match]) => ({
     ...dishView(match, match.travel),
     restaurant_id: match.restaurant.id,

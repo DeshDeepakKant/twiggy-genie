@@ -1,3 +1,4 @@
+import { withoutSize } from './catalogue';
 import { MAX_QUANTITY } from './config';
 import { rows, tx, type Db } from './db';
 import { AppError } from './errors';
@@ -129,8 +130,12 @@ export async function addToCart(user: User, edit: CartEdit): Promise<CartView> {
     assertSafe(cart.limits, [dish]);
 
     if (edit.replace_dish_id) {
-      const removed = await rows('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2 RETURNING dish_id', [user.id, edit.replace_dish_id], db);
-      if (!removed.length) throw new AppError('NOT_IN_CART', `${edit.replace_dish_id} is not in the cart, so it cannot be swapped`, 409);
+      const old = cart.lines.find((line) => line.id === edit.replace_dish_id);
+      if (!old) throw new AppError('NOT_IN_CART', `${edit.replace_dish_id} is not in the cart, so it cannot be swapped`, 409);
+      if (withoutSize(old.name) === withoutSize(dish.name)) {
+        throw new AppError('SAME_DISH', `${dish.name} is only another size of ${old.name}. Swap to a dish with a different name. If the user asked for a size, set ${old.id} to quantity 0 and then add ${dish.id}.`, 409);
+      }
+      await rows('DELETE FROM cart_items WHERE user_id = $1 AND dish_id = $2', [user.id, old.id], db);
       cart = await loadCart(user, db);
     }
     if (cart.lines.length && cart.restaurant && cart.restaurant.id !== restaurant.id) {

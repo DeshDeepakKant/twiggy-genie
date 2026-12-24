@@ -18,6 +18,7 @@ export default async function setup() {
     INSERT INTO dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price, prep_minutes, rating) VALUES
       ('d_paneer',  'r1', 'Paneer Tikka',   'veg',    false, 3, '{dairy}',  240, 15, 4.6),
       ('d_dal',     'r1', 'Jain Dal Tadka', 'veg',    true,  1, '{}',       180, 12, 4.2),
+      ('d_dal_l',   'r1', 'Jain Dal Tadka (Large)', 'veg', true, 1, '{}',   230, 12, 4.1),
       ('d_peanut',  'r1', 'Peanut Masala',  'veg',    true,  4, '{peanut}', 150, 10, 4.8),
       ('d_chicken', 'r1', 'Butter Chicken', 'nonveg', false, 2, '{dairy}',  420, 25, 4.7),
       ('d_egg',     'r1', 'Egg Curry',      'egg',    false, 3, '{egg}',    200, 15, 4.1),
