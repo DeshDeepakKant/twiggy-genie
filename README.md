@@ -47,17 +47,17 @@ On Vercel, import the repository, connect a Postgres database so that `DATABASE_
 
 ## Connect an MCP client
 
-Get a token for a fresh test user:
+Get a token for a fresh test user. These examples use the live site. For your own copy, use `http://localhost:3000` instead.
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token -H 'Content-Type: application/json' \
+curl -X POST https://twiggy-genie-kohl.vercel.app/api/eval/token -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
 For your own account, use **Settings → Create token**. Then:
 
 - **Cursor**: paste the config shown in Settings into `.cursor/mcp.json`.
-- **MCP Inspector**: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter `http://localhost:3000/mcp`, and add the header `Authorization: Bearer <token>`.
+- **MCP Inspector**: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter `https://twiggy-genie-kohl.vercel.app/mcp`, and add the header `Authorization: Bearer <token>`.
 - **Claude Desktop**: its config file starts local programs, so use a bridge:
 
 ```json
@@ -65,7 +65,7 @@ For your own account, use **Settings → Create token**. Then:
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["mcp-remote", "http://localhost:3000/mcp", "--header", "Authorization: Bearer <token>"]
+      "args": ["mcp-remote", "https://twiggy-genie-kohl.vercel.app/mcp", "--header", "Authorization: Bearer <token>"]
     }
   }
 }
@@ -77,8 +77,8 @@ For your own account, use **Settings → Create token**. Then:
 | --- | --- | --- |
 | M1 | Auth and profile | Done |
 | M2 | Commerce API | Done |
-| M3 | MCP server | Done. The live server works in MCP Inspector and with the official MCP client. Not yet tried in Claude Desktop or Cursor. |
-| M4 | Genie agent | Done. Ordering, "make it two" and "yes" also checked in a browser on the live chat page. |
+| M3 | MCP server | Done. The live server works in MCP Inspector, with the official MCP client, and through the `mcp-remote` bridge from the Claude Desktop config above. Not yet tried inside the Claude Desktop or Cursor apps. |
+| M4 | Genie agent | Done. Ordering, "make it two", a swap, a Hinglish yes and "my usual" also checked in a browser on the live chat page. |
 | M5 | Guardrails in code | Done |
 | M6 | Evals | Done. The scenarios need one more run on the latest version, see below. |
 | G1 | Streaming with a tool trace | Done. Each step appears as it happens. The reply text follows once it is complete, see ARCHITECTURE.md. |
@@ -143,5 +143,5 @@ The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in
 
 | What | Tool | How it was used |
 | --- | --- | --- |
-| Design, code, tests and docs | Claude Code | Wrote the first version of all of them from the contest brief |
+| Design, code, tests and docs | Desh Deepak Kant | Wrote the first version of all of them from the contest brief |
 | Genie's replies | Gemini 3.5 Flash-Lite, with DeepSeek V4.1 Flash and Nemotron 3.5 Super VL as backups | The model behind the chat |
