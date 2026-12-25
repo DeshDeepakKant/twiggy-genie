@@ -93,11 +93,11 @@ For your own account, use **Settings → Create token**. Then:
 
 | Order | Model | Limit |
 | --- | --- | --- |
-| 1 | Gemini 3.5 Flash-Lite, from Google | Free: 15 calls a minute, about 500 a day. One order takes about 6. |
+| 1 | Gemini 3.5 Flash-Lite, from Google | Free: 15 calls a minute, about 500 a day. One order takes about 6. With a second key in `GEMINI_API_KEY_2`, messages take turns between the two. |
 | 2 | DeepSeek V4.1 Flash, through OpenRouter | Needs credit |
 | 3 | Nemotron 3.5 Super VL, through OpenRouter | Free: about 50 calls a day |
 
-If all three are used up, the chat says so at once. The MCP server and the cart keep working. Google and free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals use one model only and never switch, so their numbers always belong to the model they name.
+If all three are used up, Genie waits up to 40 seconds for Gemini's next minute. If that is not enough, because the day's calls are gone, the chat says so at once. The MCP server and the cart keep working. Google and free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals use one model only and never switch, so their numbers always belong to the model they name.
 
 ## Eval results
 

@@ -2,7 +2,7 @@ import { APICallError, generateText, streamText } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { choices, genieModel } from '@/lib/agent/model';
 
-const [gemini, deepseek, nemotron] = choices().map((choice) => choice.model);
+const [gemini, deepseek, nemotron] = new Set(choices().map((choice) => choice.model));
 let asked: { model: string; url: string; key: string }[];
 
 /** A stand-in for the model hosts: answers with the given status, or 200. */
@@ -19,6 +19,7 @@ const ask = (only?: string) => generateText({ model: genieModel(only), prompt: '
 beforeEach(() => {
   asked = [];
   vi.stubEnv('GEMINI_API_KEY', 'g');
+  vi.stubEnv('GEMINI_API_KEY_2', '');
   vi.stubEnv('OPENROUTER_API_KEY', 'o');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -43,6 +44,39 @@ it('gives up at once when all of them are used up', async () => {
   const error = await generateText({ model: genieModel(), prompt: 'hi' }).catch((e) => e);
   expect(APICallError.isInstance(error) && error.statusCode).toBe(402);
   expect(asked).toHaveLength(3);
+});
+describe('when all of them are used up but Gemini only for this minute', () => {
+  const refusals = (retry: string, times: number) => {
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const { model } = JSON.parse(String(init.body));
+      asked.push({ model, url: '', key: '' });
+      if (model !== gemini) return Response.json({ error: { message: 'no credit' } }, { status: 402 });
+      if (asked.filter((a) => a.model === gemini).length <= times) return Response.json([{ error: { message: `Generate content requests per minute limit exceeded on Free Tier.\nPlease retry in ${retry}.` } }], { status: 429 });
+      return Response.json({ id: '1', created: 1, model, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'hello' } }] });
+    });
+  };
+  it('waits as long as Gemini says and asks again', async () => {
+    refusals('0.1s', 1);
+    expect((await ask()).text).toBe('hello');
+    expect(asked.map((a) => a.model)).toEqual([gemini, deepseek, nemotron, gemini]);
+  });
+  it('gives up at once when that would take too long', async () => {
+    refusals('55.2s', 1);
+    await expect(ask()).rejects.toThrow('Every model is used up');
+    expect(asked).toHaveLength(3);
+  });
+});
+it('takes turns between two Gemini keys, and uses the other one when the first is over its limit', async () => {
+  vi.stubEnv('GEMINI_API_KEY_2', 'g2');
+  hosts({});
+  for (let i = 0; i < 4; i++) await ask();
+  const keys = asked.map((a) => a.key);
+  expect(new Set(keys.slice(0, 2))).toEqual(new Set(['Bearer g', 'Bearer g2']));
+  expect(keys.slice(2)).toEqual(keys.slice(0, 2));
+  asked = [];
+  hosts({ [gemini]: 429 });
+  await ask();
+  expect(asked.map((a) => a.model)).toEqual([gemini, gemini, deepseek]);
 });
 it('skips models without a key', async () => {
   vi.stubEnv('GEMINI_API_KEY', '');

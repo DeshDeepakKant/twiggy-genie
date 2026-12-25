@@ -30,6 +30,16 @@ function toolCall(part: Parameters<typeof isToolUIPart>[0]): ToolCall | null {
 }
 const callsIn = (message: UIMessage) => message.parts.map(toolCall).filter((call) => call !== null);
 
+/** Says so when the free model makes everyone wait for the next minute, see lib/agent/model.ts. */
+function Thinking() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+  return <p role="status" className="animate-pulse text-muted">{slow ? 'Genie is busy right now. Your answer will come within a minute…' : 'Genie is thinking…'}</p>;
+}
+
 export function Genie({ user, usual }: { user: User; usual: string | null }) {
   const [input, setInput] = useState('');
   const [cart, setCart] = useState<WebCart | null>(null);
@@ -115,7 +125,7 @@ export function Genie({ user, usual }: { user: User; usual: string | null }) {
             {messages.map((message, index) => (
               <Message key={message.id} message={message} canAnswer={ready && index === messages.length - 1} onAnswer={send} />
             ))}
-            {status === 'submitted' && <p className="animate-pulse text-muted">Genie is thinking…</p>}
+            {!ready && <Thinking />}
             {error && (
               <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-mirch-soft p-4 text-mirch">
                 <span>{error.message || 'Genie could not answer just now.'}</span>

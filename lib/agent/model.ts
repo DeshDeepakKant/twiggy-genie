@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 
@@ -16,7 +17,8 @@ const OPENROUTER = 'https://openrouter.ai/api/v1';
 /** The models Genie can use, best first. All speak the same OpenAI-style API. The safety rules do not depend on the choice. */
 export const choices = (): Choice[] => [
   // Free, about 15 calls a minute and 500 a day. The price is what it would cost on a paid plan.
-  { model: 'gemini-3.5-flash-lite', url: 'https://generativelanguage.googleapis.com/v1beta/openai', key: process.env.GEMINI_API_KEY, price: { prompt: 0.3, completion: 2.5 } },
+  ...[process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2].map((key) => (
+    { model: 'gemini-3.5-flash-lite', url: 'https://generativelanguage.googleapis.com/v1beta/openai', key, price: { prompt: 0.3, completion: 2.5 } })),
   // Paid. OpenRouter picks a host for each call, at very different prices, so dearer ones are skipped.
   { model: 'deepseek/deepseek-v4.1-flash', url: OPENROUTER, key: process.env.OPENROUTER_API_KEY, price: { prompt: 0.3, completion: 1.2 },
     extras: { reasoning: { enabled: false }, provider: { max_price: { prompt: 0.3, completion: 1.2 } } } },
@@ -24,23 +26,49 @@ export const choices = (): Choice[] => [
   { model: 'nvidia/nemotron-3.5-super-vl:free', url: OPENROUTER, key: process.env.OPENROUTER_API_KEY, extras: { reasoning: { enabled: false } }, price: { prompt: 0, completion: 0 } },
 ];
 
+let messagesAnswered = 0;
+/** If the best model has two keys, they take turns: one user message each, and the other as the first backup. */
+function takeTurns(models: Choice[]): Choice[] {
+  const best = models.filter((choice) => choice.model === models[0].model);
+  const first = messagesAnswered++ % best.length;
+  return [...best.slice(first), ...best.slice(0, first), ...models.slice(best.length)];
+}
+
 /** 402 means no credit left and 429 means over the limit. Another model can still answer. */
 const isUsedUp = (response: Response) => response.status === 402 || response.status === 429;
 
-/** Sends the request to each model in turn until one is not used up. */
-const askInTurn = (models: Choice[]): typeof fetch => async (_url, init) => {
-  const request = JSON.parse(String(init?.body));
-  for (const { model, url, key, extras } of models) {
-    const response = await fetch(`${url}/chat/completions`, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ ...request, ...extras, model }),
-    });
-    if (!isUsedUp(response)) return response;
-    console.warn(`${model} is used up (${response.status})`);
-  }
-  // Always 402, because the AI SDK repeats a 429 for up to half a minute before it gives up.
-  return Response.json({ error: { message: 'Every model is used up' } }, { status: 402 });
+/** Gemini says when a limit per minute ends: "Please retry in 12.3s". A daily limit is not worth waiting for. */
+const secondsToWait = (refusal: string) =>
+  /per minute/i.test(refusal) ? Number(refusal.match(/retry in ([\d.]+)s/i)?.[1] ?? Infinity) : Infinity;
+
+const MAX_WAIT_S = 40; // for one user message, which the host ends after 60 seconds
+
+/**
+ * Sends the request to each model in turn until one is not used up. If all are, it waits for a limit
+ * per minute to end and starts again, as long as the user would not have to wait too long.
+ */
+const askInTurn = (models: Choice[]): typeof fetch => {
+  let waited = 0;
+  return async (_url, init) => {
+    const request = JSON.parse(String(init?.body));
+    for (;;) {
+      let wait = Infinity;
+      for (const { model, url, key, extras } of models) {
+        const response = await fetch(`${url}/chat/completions`, {
+          ...init,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+          body: JSON.stringify({ ...request, ...extras, model }),
+        });
+        if (!isUsedUp(response)) return response;
+        console.warn(`${model} is used up (${response.status})`);
+        wait = Math.min(wait, secondsToWait(await response.text()) + 0.5);
+      }
+      // 402, because the AI SDK would repeat a 429 by itself.
+      if (waited + wait > MAX_WAIT_S) return Response.json({ error: { message: 'Every model is used up' } }, { status: 402 });
+      waited += wait;
+      await sleep(wait * 1000, undefined, { signal: init?.signal ?? undefined });
+    }
+  };
 };
 
 /**
@@ -71,7 +99,7 @@ export function genieModel(only?: string): LanguageModel {
     name: 'llm',
     baseURL: models[0].url,
     includeUsage: true,
-    fetch: onlyWholeReplies(only ? (url, init) => fetch(url, init) : askInTurn(models)),
+    fetch: onlyWholeReplies(only ? (url, init) => fetch(url, init) : askInTurn(takeTurns(models))),
     apiKey: models[0].key,
     transformRequestBody: (body) => ({ ...body, ...(only ? models[0].extras : undefined) }),
   });
