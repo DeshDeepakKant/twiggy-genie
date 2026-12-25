@@ -31,7 +31,7 @@ npm run dev                 # http://localhost:3000
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests, against the database in `TEST_DATABASE_URL`. It is wiped each run, and its name must contain "test". |
-| `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. `-- --only 3,34,swap` runs a few. For all of them on Gemini's free limit add `-- --per-minute 15 --concurrency 1`, which takes about 25 minutes. |
+| `npm run eval` | Runs the 40 sample intents and 11 multi-turn scenarios end to end with the real model. `-- --only 3,34,swap` runs a few. For all of them on Gemini's free limit add `-- --per-minute 15 --concurrency 1`, which takes about 25 minutes. |
 | `npm run smoke -- <url>` | Checks the required contract and a group order on a running site |
 
 ## Deploy it
@@ -127,6 +127,7 @@ The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in
 | Told of an egg allergy, Genie answered without searching and guessed at "veg fried rice". | The prompt now says to search even when a dish is ruled out. Passed 24 of 24 repeats. |
 | "Kuch teekha khilao" ended in a question. Genie had searched for a dish called "teekha", and nobody sells one. | Search takes taste words out of the query and turns "spicy" into a filter. |
 | "Order a dosa under 200" got gulab jamun. A restaurant called Dosa Junction sells only desserts, and search counted its name as a match. In the whole dataset 20 of 26 "dosa under 200" results were not dosas. The evals missed it. We found it by using the live site. | A restaurant's name counts only when the user names the place. Search also returns `outside_limits`, so Genie can say that a dosa costs more than ₹200 instead of that nobody sells one. |
+| A friend added a dish after the preview, then the user said "yes". No order was placed, which is right, but Genie said "I've placed your order". The evals missed it, because they only looked at the database. We found it on the live site. | `lib/agent/consent.ts` now tells a "yes" to an outdated preview apart from no yes at all. Genie is told that nothing was ordered, loses `place_order` for that turn, and shows the new total. The evals fail any reply that claims an order the database does not have, and a new scenario repeats this case. |
 
 `evals/judge.ts` scores each task from the raw dataset and never calls the app's own guardrails, so a bug there cannot hide itself. Five sample intents cannot be met with this data: nobody sells biryani in Pune or Delhi, or desserts in Mumbai or Hyderabad. For those, the agent passes only if it says so.
 

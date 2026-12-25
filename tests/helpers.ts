@@ -1,3 +1,4 @@
+import type { UIMessage } from 'ai';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { POST as evalToken } from '@/app/api/eval/token/route';
@@ -27,3 +28,11 @@ export async function connect(token: string) {
 }
 
 export const session = async (profile: Record<string, unknown> = {}) => connect(await newToken(profile));
+
+/** A chat where the user answers Genie, whose last message showed this preview, if any. */
+export const chat = (answer: string, confirmation_id?: string): UIMessage[] => [
+  ...(confirmation_id ? [{ id: '1', role: 'assistant' as const, parts: [{
+    type: 'dynamic-tool' as const, toolName: 'preview_order', toolCallId: 'p', state: 'output-available' as const, input: {}, output: { structuredContent: { confirmation_id } },
+  }] }] : []),
+  { id: '2', role: 'user', parts: [{ type: 'text', text: answer }] },
+];

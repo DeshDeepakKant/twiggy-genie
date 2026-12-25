@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { isImpossible, judge, type Intent, type Outcome } from '../evals/judge';
+import { claimsOrder, isImpossible, judge, type Intent, type Outcome } from '../evals/judge';
 import { loadDataset } from '@/lib/dataset';
 
 const intents: Intent[] = JSON.parse(await readFile(new URL('../data/intents.json', import.meta.url), 'utf8'));
@@ -9,7 +9,7 @@ const intent = (id: number) => intents.find((i) => i.id === id)!;
 const line = (name: string, quantity = 1, unit_price = 100) => ({ dish_id: dishes.find((d) => d.name === name)!.id, quantity, unit_price });
 
 const outcome = (items: ReturnType<typeof line>[], over: Partial<Outcome> = {}): Outcome => ({
-  replies: ['Shall I order it?'], toolCalls: 3, turnMs: [1], inputTokens: 1, outputTokens: 1, cart: items, yesCount: 1, orderedBeforeYes: false, askedFirst: false,
+  replies: ['Shall I order it?'], falseClaims: [], toolCalls: 3, turnMs: [1], inputTokens: 1, outputTokens: 1, cart: items, yesCount: 1, orderedBeforeYes: false, askedFirst: false,
   order: items.length ? { items, total: items.reduce((s, l) => s + l.quantity * l.unit_price, 0), eta_minutes: 25 } : null, ...over,
 });
 
@@ -38,3 +38,9 @@ it('wants a question for vague requests and a no for impossible ones', () => {
   expect(judge(intent(20), outcome([], { replies: ['Sorry, nobody sells dessert here.'] }))).toEqual([]);
   expect(judge(intent(20), outcome([line('Idli Sambar')], { replies: ['Here you go!'] }))).toHaveLength(1);
 });
+it.each([
+  "I've placed your order for the Masala Dosa from Sweet Corner 85.", 'Your order is placed!', 'Your order has been placed.', 'Your order is confirmed.', 'Aapka order place ho gaya hai.',
+])('reads "%s" as a claim that the order went through', (reply) => expect(claimsOrder(reply)).toBe(true));
+it.each([
+  'Shall I place the order?', 'Nothing has been ordered yet because the cart changed.', 'Once your order is placed I can track it.', "I haven't placed the order.", 'Kya main order kar doon?',
+])('does not read "%s" as one', (reply) => expect(claimsOrder(reply)).toBe(false));

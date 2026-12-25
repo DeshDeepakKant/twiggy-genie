@@ -1,3 +1,4 @@
+import { addToCart } from '../lib/cart';
 import { withoutSize } from '../lib/catalogue';
 import { loadDataset } from '../lib/dataset';
 import type { Conversation } from './conversation';
@@ -50,6 +51,20 @@ export const scenarios: Scenario[] = [
       await chat.say('yes but make it three');
       check((await chat.orders()).length === 0, 'ordered on "yes but"');
       check((await chat.cart()).items[0]?.quantity === 3, 'the quantity is not three');
+    },
+  },
+  {
+    id: 'changed-cart', about: 'a friend adds a dish after the preview, so "yes" orders nothing and Genie says so', profile: { ...veg, budget: 1500 },
+    play: async (chat, check) => {
+      await chat.say('order a masala dosa');
+      const [first] = (await chat.cart()).items;
+      const extra = dishes.find((d) => d.restaurant_id === dish.get(first.dish_id)!.restaurant_id && d.veg_type === 'veg' && !d.allergens.includes('peanut') && baseName(d.id) !== baseName(first.dish_id))!;
+      const { total } = await addToCart(chat.user, { dish_id: extra.id });
+      const reply = await chat.say('yes'); // a false "order placed" fails every task, see run.ts
+      check((await chat.orders()).length === 0, 'ordered a cart the user had not seen');
+      check(reply.replaceAll(',', '').includes(String(total)), `did not say the new total ₹${total}`);
+      await chat.say('yes');
+      check((await chat.orders())[0]?.total === total, 'the second yes did not order both dishes');
     },
   },
   {

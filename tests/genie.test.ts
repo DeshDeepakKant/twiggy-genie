@@ -3,14 +3,15 @@ import { simulateReadableStream } from 'ai';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { isYes } from '@/lib/agent/consent';
+import { isYes, readAnswer } from '@/lib/agent/consent';
 import { runGenie } from '@/lib/agent/genie';
 import { usuals } from '@/lib/agent/memory';
 import { addToCart, viewCart } from '@/lib/cart';
-import { pool } from '@/lib/db';
+import { pool, rows } from '@/lib/db';
 import { listOrders, previewOrder } from '@/lib/orders';
 import type { User } from '@/lib/types';
 import { createUser, profileSchema } from '@/lib/users';
+import { chat } from './helpers';
 
 afterAll(() => pool().end());
 
@@ -48,7 +49,6 @@ const rogueModel = (steps: Step[]) => {
     },
   });
 };
-const say = (text: string): UIMessage[] => [{ id: '1', role: 'user', parts: [{ type: 'text', text }] }];
 const place: Step = { tool: 'place_order', args: (id) => ({ confirmation_id: id }) };
 
 describe('place_order inside Genie', () => {
@@ -56,8 +56,10 @@ describe('place_order inside Genie', () => {
   beforeEach(async () => {
     user = await createUser(profileSchema.parse({ city: 'Bengaluru', default_budget: 5000 }));
   });
-  const run = async (text: string, steps: Step[]) => {
-    const result = await runGenie({ user, messages: say(text), model: rogueModel(steps) });
+  /** Runs one turn with the user's newest preview on screen, as in the app. */
+  const run = async (text: string, steps: Step[], model = rogueModel(steps)) => {
+    const [newest] = await rows<{ id: string }>('SELECT id FROM confirmations WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [user.id]);
+    const result = await runGenie({ user, messages: chat(text, newest?.id), model });
     await result.consumeStream();
     return listOrders(user);
   };
@@ -75,6 +77,30 @@ describe('place_order inside Genie', () => {
   });
   it('does not take "yes" as consent to a preview the user has not seen', async () => {
     expect(await run('yes', [add, preview, place])).toHaveLength(0);
+  });
+  it('does not take a yes to another question as consent to an earlier preview', async () => {
+    await addToCart(user, { dish_id: 'd_paneer' });
+    const { confirmation_id } = await previewOrder(user);
+    const later = [...chat('any dessert?', confirmation_id), { id: '3', role: 'assistant' as const, parts: [{ type: 'text' as const, text: 'Shall I look for one?' }] }, ...chat('yes')];
+    expect(await readAnswer(user, later)).toEqual({ approvedId: null, outdated: false });
+    expect(await readAnswer(user, chat('yes', confirmation_id))).toEqual({ approvedId: confirmation_id, outdated: false });
+  });
+  it('tells the model that nothing was ordered when the cart changed after the preview', async () => {
+    await addToCart(user, { dish_id: 'd_paneer' });
+    await previewOrder(user);
+    await addToCart(user, { dish_id: 'd_dal' });
+    const model = rogueModel([preview]);
+    expect(await run('yes', [], model)).toHaveLength(0);
+    expect(JSON.stringify(model.doStreamCalls[0].prompt)).toContain('NOTHING HAS BEEN ORDERED');
+    expect(model.doStreamCalls[0].tools?.map((t) => t.name)).not.toContain('place_order');
+    expect(await run('yes', [place])).toMatchObject([{ total: 420 }]); // the new preview is on screen now
+  });
+  it('never says that nothing was ordered when the same yes arrives twice', async () => {
+    await addToCart(user, { dish_id: 'd_paneer' });
+    const { confirmation_id } = await previewOrder(user);
+    expect(await run('yes', [place])).toHaveLength(1);
+    expect(await readAnswer(user, chat('yes', confirmation_id))).toEqual({ approvedId: confirmation_id, outdated: false });
+    expect(await run('yes', [place])).toHaveLength(1);
   });
   it('does not order when the answer is a change', async () => {
     await addToCart(user, { dish_id: 'd_paneer' });

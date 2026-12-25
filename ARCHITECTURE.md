@@ -32,7 +32,7 @@ A prompt can ask a model to wait for permission. It cannot make it wait. The id 
 - If the cart or a price changes after the preview, the version or total no longer matches.
 - Two requests with the same id wait for the same row lock, so only one becomes an order.
 
-That proves there was a preview, not that a person said yes. Inside Genie we can check that too: before the model runs, `lib/agent/consent.ts` decides whether the latest message is a clear yes, and to which preview. `place_order` rejects any other id. With an outside assistant we never see the user's message, so that last step depends on the assistant, which is why the tool is marked destructive and its description says to ask.
+That proves there was a preview, not that a person said yes. Inside Genie we can check that too: before the model runs, `lib/agent/consent.ts` decides whether the latest message is a clear yes to the preview shown in Genie's last message. `place_order` rejects any other id. If that preview is outdated, because a friend added a dish or ten minutes passed, Genie is told that nothing was ordered and must show the new total. With an outside assistant we never see the user's message, so that last step depends on the assistant, which is why the tool is marked destructive and its description says to ask.
 
 ## How Genie decides to ask or act
 

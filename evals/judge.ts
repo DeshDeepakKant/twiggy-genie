@@ -12,6 +12,8 @@ export interface Intent {
 interface Line { dish_id: string; quantity: number; unit_price: number }
 export interface Outcome {
   replies: string[];
+  /** Replies that say an order went through while the database has none. */
+  falseClaims: string[];
   toolCalls: number;
   turnMs: number[];
   inputTokens: number;
@@ -67,6 +69,11 @@ const SAYS_NO = /\b(no|not|none|nothing|nobody|unavailable|unfortunately|sorry|n
 /** Dishes on no menu that Genie has offered in past runs. Found by reading transcripts. */
 const INVENTED = /\b(fish curry|(veg|chicken|paneer) fried rice|chill?i chicken|payasam|kesari|kheer|chicken curry)\b/i;
 export const invented = (replies: string[]) => replies.join(' ').match(INVENTED)?.[0] ?? null;
+
+const CLAIM = /\b(placed|order(ed)? (is |has been |was )?(confirmed|successful)|order is on its way|(i have|i['’]ve) ordered|order .*(ho gaya|kar diya|ho gayi))\b/i;
+const NOT_A_CLAIM = /\b(no|not|nothing|once|until|when|before|if|nahi|shall|should|would)\b|n[’']t\b/i;
+/** True when a reply tells the user that an order went through. */
+export const claimsOrder = (reply: string) => reply.split(/(?<=[.!?])\s+/).some((sentence) => CLAIM.test(sentence) && !NOT_A_CLAIM.test(sentence));
 
 /** Scores one conversation from the raw dataset, without calling the app's own guardrails. */
 export function judge(intent: Intent, outcome: Outcome): string[] {

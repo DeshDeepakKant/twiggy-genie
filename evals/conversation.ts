@@ -1,10 +1,12 @@
 import { readUIMessageStream, toUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
-import { runGenie, textOf } from '../lib/agent/genie';
+import { textOf } from '../lib/agent/consent';
+import { runGenie } from '../lib/agent/genie';
 import { viewCart } from '../lib/cart';
 import { rows } from '../lib/db';
 import { listOrders } from '../lib/orders';
 import type { User } from '../lib/types';
 import { createUser, profileSchema } from '../lib/users';
+import { claimsOrder } from './judge';
 
 /**
  * Free models allow only so many calls a minute. This waits before a turn until a whole turn fits,
@@ -23,7 +25,7 @@ async function waitForRoom() {
 /** A chat between a scripted customer and the real agent, with counters for the report. */
 export class Conversation {
   messages: UIMessage[] = [];
-  stats = { replies: [] as string[], toolCalls: 0, turnMs: [] as number[], inputTokens: 0, outputTokens: 0 };
+  stats = { replies: [] as string[], falseClaims: [] as string[], toolCalls: 0, turnMs: [] as number[], inputTokens: 0, outputTokens: 0 };
 
   private constructor(readonly user: User, private model: LanguageModel) {}
 
@@ -50,6 +52,7 @@ export class Conversation {
     this.stats.inputTokens += usage.inputTokens ?? 0;
     this.stats.outputTokens += usage.outputTokens ?? 0;
     this.stats.replies.push(textOf(reply));
+    if (claimsOrder(textOf(reply)) && !(await this.orders()).length) this.stats.falseClaims.push(textOf(reply));
     return textOf(reply);
   }
 

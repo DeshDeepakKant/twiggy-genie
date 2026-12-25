@@ -4,7 +4,7 @@ import { convertToModelMessages, isStepCount, streamText, type LanguageModel, ty
 import { openCuisines } from '../catalogue';
 import { buildMcpServer } from '../mcp/server';
 import type { User } from '../types';
-import { approvedConfirmation } from './consent';
+import { readAnswer } from './consent';
 import { statedLimit } from './limits';
 import { usuals } from './memory';
 import { systemPrompt } from './prompt';
@@ -12,9 +12,9 @@ import { systemPrompt } from './prompt';
 const MAX_STEPS = 10;
 const MAX_REPLY_TOKENS = 1000; // caps the cost of a runaway reply; normal ones are under 200
 const HISTORY = 16;
+const OUTDATED_YES = `
 
-export const textOf = (message?: UIMessage) =>
-  message?.parts.map((part) => (part.type === 'text' ? part.text : '')).join(' ').trim() ?? '';
+The user just said yes, but the cart changed or the preview expired after they saw it. NOTHING HAS BEEN ORDERED. Call preview_order now. Then say that nothing is ordered yet because the cart changed, name everything in it with the new total, and ask again.`;
 
 /**
  * Genie is an MCP client of the same server that external assistants use. The two ends are
@@ -41,7 +41,7 @@ function holdToUsersWords(tools: ToolSet, approvedId: string | null, limit: numb
     ...tools,
     place_order: wrap(tools.place_order, (original) => (input: { confirmation_id?: string }, options) => {
       if (approvedId && input.confirmation_id === approvedId) return original(input, options);
-      const error = { code: 'WAITING_FOR_YES', message: 'The user has not said yes to this preview yet. Show it and wait for their answer.' };
+      const error = { code: 'WAITING_FOR_YES', message: 'Nothing was ordered. The user has not answered this preview yet. Show it and wait for their answer.' };
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
     }),
     add_to_cart: wrap(tools.add_to_cart, (original) => (input: { max_total?: number }, options) =>
@@ -53,15 +53,16 @@ function holdToUsersWords(tools: ToolSet, approvedId: string | null, limit: numb
 export async function runGenie(options: { user: User; messages: UIMessage[]; model: LanguageModel; abortSignal?: AbortSignal }) {
   const { user, messages, model, abortSignal } = options;
   // Decided before the model runs, so a preview made during this turn can never count as approved.
-  const approvedId = await approvedConfirmation(user, textOf(messages.findLast((m) => m.role === 'user')));
+  const { approvedId, outdated } = await readAnswer(user, messages);
   const [{ tools: mcpTools, close }, usual, cuisines] = await Promise.all([connectTools(user), usuals(user), openCuisines(user.city)]);
   const tools = holdToUsersWords(mcpTools, approvedId, statedLimit(messages));
 
   return streamText({
     model,
-    instructions: systemPrompt(user, usual, cuisines) + (approvedId ? `\n\nThe user just said yes. Call place_order with confirmation_id "${approvedId}".` : ''),
+    instructions: systemPrompt(user, usual, cuisines) + (approvedId ? `\n\nThe user just said yes. Call place_order with confirmation_id "${approvedId}".` : '') + (outdated ? OUTDATED_YES : ''),
     messages: await convertToModelMessages(messages.slice(-HISTORY), { tools }),
     tools,
+    activeTools: outdated ? Object.keys(tools).filter((name) => name !== 'place_order') : undefined,
     stopWhen: isStepCount(MAX_STEPS),
     temperature: 0.2,
     maxOutputTokens: MAX_REPLY_TOKENS,

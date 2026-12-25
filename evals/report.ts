@@ -5,7 +5,7 @@ export interface Result {
   id: string | number;
   text: string;
   city: string;
-  outcome: { toolCalls: number; turnMs: number[]; inputTokens: number; outputTokens: number } | null;
+  outcome: { falseClaims: string[]; toolCalls: number; turnMs: number[]; inputTokens: number; outputTokens: number } | null;
   problems: string[];
 }
 
