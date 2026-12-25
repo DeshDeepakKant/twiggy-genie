@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   Browser["Genie web app"] -->|"/api/chat"| Agent["Genie agent"]
-  Agent <--> LLM["LLM (DeepSeek via OpenRouter)"]
+  Agent <--> LLM["LLM (Gemini, then backups)"]
   Agent -->|"MCP, in memory"| MCP["Twiggy MCP server"]
   Claude["Claude, Cursor, ..."] -->|"MCP, /mcp + bearer token"| MCP
   Browser -->|"/api/cart, /api/orders"| Core
@@ -83,7 +83,7 @@ erDiagram
 | The MCP server keeps no session | Any instance can answer any request | It cannot push messages to clients |
 | Genie talks to the MCP server in memory | Same protocol and checks without a network hop | Genie does not exercise the HTTP layer. The tests and smoke script do. |
 | One restaurant per cart | One kitchen and one rider give one honest delivery time | No mixed orders |
-| When the API credit runs out, a free model answers | A slower chat is better than none | About 50 calls a day, and its host may keep the text |
+| Three models in a fixed order | Free limits are small, and a chat on a backup is better than none | Replies can differ in quality, and free hosts may keep the text |
 | Friends can add dishes but not remove them | A name is not a login, so we cannot tell whose dish is whose | A mistake has to be fixed by the host |
 | A user's position is the middle of their city | There is no map or geocoder | Delivery times are the same across a city |
 | Travel = straight line × 1.3 at 25 km/h | Simple and explainable | Ignores traffic |

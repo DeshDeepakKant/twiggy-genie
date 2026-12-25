@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { genieModel } from '../lib/agent/model';
+import { choices, genieModel } from '../lib/agent/model';
 import { pool } from '../lib/db';
-import { Conversation, inParallel } from './conversation';
+import { Conversation, inParallel, pace } from './conversation';
 import { invented, judge, type Intent, type Outcome } from './judge';
 import { report, type Result } from './report';
 import { scenarios } from './scenarios';
@@ -12,12 +12,16 @@ import { scenarios } from './scenarios';
  * the real agent, the real MCP tools and a real database. Scores come from what is in the database.
  *
  *   npm run eval -- --only 1,5,swap --concurrency 4
+ *   npm run eval -- --per-minute 15 --concurrency 1      stays inside Gemini's free limit, about 25 minutes
+ *   npm run eval -- --model deepseek/deepseek-v4.1-flash
  */
-const { values } = parseArgs({ options: { only: { type: 'string' }, concurrency: { type: 'string', default: '5' } } });
-const { model, name } = genieModel();
+const { values } = parseArgs({ options: { only: { type: 'string' }, concurrency: { type: 'string', default: '5' }, model: { type: 'string', default: choices()[0].model }, 'per-minute': { type: 'string' } } });
+const name = values.model;
+const model = genieModel(name);
 const only = values.only?.split(',');
 const chosen = (id: string | number) => !only || only.includes(String(id));
 const concurrency = Number(values.concurrency);
+if (values['per-minute']) pace.callsPerMinute = Number(values['per-minute']);
 
 /** The scripted customer: accepts a suggestion once, then says yes to each preview, twice at most. */
 async function runIntent(intent: Intent): Promise<Outcome> {

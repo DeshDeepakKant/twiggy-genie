@@ -1,46 +1,62 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 
-/** US dollars per million tokens. Hosts that charge more are skipped. */
-export const MAX_PRICE = { prompt: 0.3, completion: 1.2 };
+interface Choice {
+  model: string;
+  url: string;
+  key: string | undefined;
+  /** Settings only this host understands. */
+  extras?: object;
+  /** US dollars per million tokens, at most, for the eval report. */
+  price: { prompt: number; completion: number };
+}
 
-/** Free, slower and limited to about 50 calls a day, so it is only for when the credit has run out. */
-const FREE_MODEL = process.env.LLM_FREE_MODEL || 'nvidia/nemotron-3.5-super-vl:free';
+const OPENROUTER = 'https://openrouter.ai/api/v1';
 
-/** OpenRouter answers 402 when the account has no credit. The same request then goes to the free model. */
-const fetchWithFreeFallback: typeof fetch = async (url, init) => {
-  const response = await fetch(url, init);
-  if (response.status !== 402) return response;
-  console.warn(`No API credit left, so ${FREE_MODEL} answers`);
-  const free = await fetch(url, { ...init, body: JSON.stringify({ ...JSON.parse(String(init?.body)), model: FREE_MODEL }) });
-  // Today's free calls are used up too. The AI SDK retries a 429 for half a minute, but never a 402.
-  const usedUp = free.status === 429 && (await free.clone().text()).includes('per-day');
-  return usedUp ? response : free;
+/** The models Genie can use, best first. All speak the same OpenAI-style API. The safety rules do not depend on the choice. */
+export const choices = (): Choice[] => [
+  // Free, about 15 calls a minute and 500 a day. The price is what it would cost on a paid plan.
+  { model: 'gemini-3.5-flash-lite', url: 'https://generativelanguage.googleapis.com/v1beta/openai', key: process.env.GEMINI_API_KEY, price: { prompt: 0.3, completion: 2.5 } },
+  // Paid. OpenRouter picks a host for each call, at very different prices, so dearer ones are skipped.
+  { model: 'deepseek/deepseek-v4.1-flash', url: OPENROUTER, key: process.env.OPENROUTER_API_KEY, price: { prompt: 0.3, completion: 1.2 },
+    extras: { reasoning: { enabled: false }, provider: { max_price: { prompt: 0.3, completion: 1.2 } } } },
+  // Free, but only about 50 calls a day.
+  { model: 'nvidia/nemotron-3.5-super-vl:free', url: OPENROUTER, key: process.env.OPENROUTER_API_KEY, extras: { reasoning: { enabled: false } }, price: { prompt: 0, completion: 0 } },
+];
+
+/** 402 means no credit left and 429 means over the limit. Another model can still answer. */
+const isUsedUp = (response: Response) => response.status === 402 || response.status === 429;
+
+/** Sends the request to each model in turn until one is not used up. */
+const askInTurn = (models: Choice[]): typeof fetch => async (_url, init) => {
+  const request = JSON.parse(String(init?.body));
+  for (const { model, url, key, extras } of models) {
+    const response = await fetch(`${url}/chat/completions`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ ...request, ...extras, model }),
+    });
+    if (!isUsedUp(response)) return response;
+    console.warn(`${model} is used up (${response.status})`);
+  }
+  // Always 402, because the AI SDK repeats a 429 for up to half a minute before it gives up.
+  return Response.json({ error: { message: 'Every model is used up' } }, { status: 402 });
 };
 
 /**
- * Any model with tool calling behind an OpenAI-style API: DeepSeek through OpenRouter by default, or
- * DeepSeek directly, Groq, Gemini and others by changing the settings. The safety rules do not depend on the choice.
- * The chat allows the free fallback. The evals do not, or they would report one model's results as another's.
+ * The chat passes nothing and gets every model that has a key. The evals name one model and get
+ * only that one, or they would report one model's results as another's.
  */
-export function genieModel({ freeFallback = false } = {}): { model: LanguageModel; name: string } {
-  const name = process.env.LLM_MODEL || 'deepseek/deepseek-v4.1-flash';
-  const baseURL = process.env.LLM_BASE_URL || 'https://openrouter.ai/api/v1';
-  const apiKey = process.env.LLM_API_KEY;
-  if (!apiKey) throw new Error('LLM_API_KEY is not set');
-  // DeepSeek thinks by default. Picking a dish does not need it, and replies are faster without.
-  // OpenRouter picks a host for each call, at very different prices, so it also gets a price cap.
-  const openRouter = baseURL.includes('openrouter.ai');
-  const extras = openRouter ? { reasoning: { enabled: false }, provider: { max_price: MAX_PRICE } }
-    : baseURL.includes('deepseek.com') ? { thinking: { type: 'disabled' } }
-    : {};
+export function genieModel(only?: string): LanguageModel {
+  const models = choices().filter((choice) => choice.key && (!only || choice.model === only));
+  if (!models.length) throw new Error(only ? `No API key for ${only}` : 'Set GEMINI_API_KEY or OPENROUTER_API_KEY');
   const provider = createOpenAICompatible({
     name: 'llm',
-    baseURL,
-    apiKey,
+    baseURL: models[0].url,
     includeUsage: true,
-    fetch: freeFallback && openRouter ? fetchWithFreeFallback : undefined,
-    transformRequestBody: (body) => ({ ...body, ...extras }),
+    fetch: only ? undefined : askInTurn(models),
+    apiKey: models[0].key,
+    transformRequestBody: (body) => ({ ...body, ...(only ? models[0].extras : undefined) }),
   });
-  return { model: provider(name), name };
+  return provider(models[0].model);
 }

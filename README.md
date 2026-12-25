@@ -22,7 +22,7 @@ You need Node 22 and a Postgres database.
 
 ```bash
 npm install
-cp .env.example .env        # fill in DATABASE_URL and LLM_API_KEY
+cp .env.example .env        # fill in DATABASE_URL and GEMINI_API_KEY
 npm run db:migrate
 npm run db:seed             # 120 restaurants, 3,000 dishes, two test logins
 npm run dev                 # http://localhost:3000
@@ -31,12 +31,12 @@ npm run dev                 # http://localhost:3000
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests, against the database in `TEST_DATABASE_URL`. It is wiped each run, and its name must contain "test". |
-| `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. Costs about $0.10 in API credit. `-- --only 3,34,swap` runs a few. |
+| `npm run eval` | Runs the 40 sample intents and 10 multi-turn scenarios end to end with the real model. `-- --only 3,34,swap` runs a few. For all of them on Gemini's free limit add `-- --per-minute 15 --concurrency 1`, which takes about 25 minutes. |
 | `npm run smoke -- <url>` | Checks the required contract and a group order on a running site |
 
 ## Deploy it
 
-On Vercel, import the repository, connect a Postgres database so that `DATABASE_URL` is set, and add `LLM_API_KEY`. The build command in `vercel.json` creates the tables and loads the dataset before each build. Both steps are safe to repeat. Then check the result with `npm run smoke -- https://<your-app>`.
+On Vercel, import the repository, connect a Postgres database so that `DATABASE_URL` is set, and add `GEMINI_API_KEY` or `OPENROUTER_API_KEY`, or both. The build command in `vercel.json` creates the tables and loads the dataset before each build. Both steps are safe to repeat. Then check the result with `npm run smoke -- https://<your-app>`.
 
 ## Test logins
 
@@ -87,9 +87,17 @@ For your own account, use **Settings → Create token**. Then:
 | Bonus | Group orders by share link | Done. Checked on the live site with two browsers. |
 | Bonus | Voice, Hinglish, time-of-day ideas | Built. Voice needs a browser with speech recognition, such as Chrome, and has not been tried with a real microphone. |
 
-## When the API credit runs out
+## Which model answers
 
-The live chat then switches to a free model (`LLM_FREE_MODEL`), because an empty account would otherwise mean no chat at all. It is slower and allows about 50 calls a day, which is roughly 5 to 8 orders. After that the chat says it is paused, while the MCP server and the cart keep working. It is also weaker: in one live test it asked before adding a dish, where DeepSeek acts. Free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals never switch: with no credit they fail, so the numbers below are only ever from the model they name.
+`lib/agent/model.ts` lists three models. The chat uses the first one that is not used up, so a full quota slows Genie down instead of stopping it:
+
+| Order | Model | Limit |
+| --- | --- | --- |
+| 1 | Gemini 3.5 Flash-Lite, from Google | Free: 15 calls a minute, about 500 a day. One order takes about 6. |
+| 2 | DeepSeek V4.1 Flash, through OpenRouter | Needs credit |
+| 3 | Nemotron 3.5 Super VL, through OpenRouter | Free: about 50 calls a day |
+
+If all three are used up, the chat says so at once. The MCP server and the cart keep working. Google and free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals use one model only and never switch, so their numbers always belong to the model they name.
 
 ## Eval results
 
@@ -107,7 +115,7 @@ Three runs on 22 December 2026, each after fixing what the one before it found. 
 
 The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in Hinglish, failed for a real reason, listed last below. That fix has a test, and the same kind of request worked on the live site on 26 December with the free model, but the scenarios have not been run again with DeepSeek. `evals/results/` holds run 2, the latest complete one.
 
-"At most" uses the highest price we allow (`MAX_PRICE`). Run 2 really cost about $0.09 for all 50 tasks.
+"At most" uses the highest price we allow, set in `lib/agent/model.ts`. Run 2 really cost about $0.09 for all 50 tasks.
 
 | What failed | What changed |
 | --- | --- |
@@ -133,4 +141,4 @@ The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in
 | What | Tool | How it was used |
 | --- | --- | --- |
 | Design, code, tests and docs | Claude Code | Wrote the first version of all of them from the contest brief |
-| Genie's replies | DeepSeek V4.1 Flash, through OpenRouter. Nemotron 3.5 Super VL when there is no credit. | The model behind the chat |
+| Genie's replies | Gemini 3.5 Flash-Lite, with DeepSeek V4.1 Flash and Nemotron 3.5 Super VL as backups | The model behind the chat |

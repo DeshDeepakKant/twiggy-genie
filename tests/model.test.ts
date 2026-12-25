@@ -1,39 +1,57 @@
-import { generateText } from 'ai';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { genieModel } from '@/lib/agent/model';
+import { APICallError, generateText } from 'ai';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { choices, genieModel } from '@/lib/agent/model';
 
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+const [gemini, deepseek, nemotron] = choices().map((choice) => choice.model);
+let asked: { model: string; url: string; key: string }[];
 
-/** Answers 402 to paid models, like OpenRouter does when the credit is gone. */
-function accountWithoutCredit({ freeCallsLeft = true } = {}) {
-  const asked: string[] = [];
-  vi.stubEnv('LLM_API_KEY', 'test');
-  vi.stubEnv('LLM_BASE_URL', '');
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+/** A stand-in for the model hosts: answers with the given status, or 200. */
+function hosts(status: Record<string, number>) {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const { model } = JSON.parse(String(init.body));
-    asked.push(model);
-    if (!model.endsWith(':free')) return Response.json({ error: { message: 'Insufficient credits', code: 402 } }, { status: 402 });
-    if (!freeCallsLeft) return Response.json({ error: { message: 'Rate limit exceeded: free-models-per-day', code: 429 } }, { status: 429 });
+    asked.push({ model, url: new URL(url).host, key: new Headers(init.headers).get('authorization')! });
+    if (status[model]) return Response.json({ error: { message: 'used up' } }, { status: status[model] });
     return Response.json({ id: '1', created: 1, model, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'hello' } }] });
   });
-  return asked;
 }
+const ask = (only?: string) => generateText({ model: genieModel(only), prompt: 'hi', maxRetries: 0 });
 
-describe('when the API credit runs out', () => {
-  it('the chat asks a free model instead', async () => {
-    const asked = accountWithoutCredit();
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect((await generateText({ model: genieModel({ freeFallback: true }).model, prompt: 'hi' })).text).toBe('hello');
-    expect(asked).toEqual(['deepseek/deepseek-v4.1-flash', 'nvidia/nemotron-3.5-super-vl:free']);
-  });
-  it('gives up at once when the free calls are used up too', async () => {
-    const asked = accountWithoutCredit({ freeCallsLeft: false });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(generateText({ model: genieModel({ freeFallback: true }).model, prompt: 'hi' })).rejects.toMatchObject({ statusCode: 402 });
-    expect(asked).toHaveLength(2);
-  });
-  it('the evals fail, so they never report another model', async () => {
-    accountWithoutCredit();
-    await expect(generateText({ model: genieModel().model, prompt: 'hi', maxRetries: 0 })).rejects.toThrow('Insufficient credits');
-  });
+beforeEach(() => {
+  asked = [];
+  vi.stubEnv('GEMINI_API_KEY', 'g');
+  vi.stubEnv('OPENROUTER_API_KEY', 'o');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+it('asks the first model and no other while it answers', async () => {
+  hosts({});
+  await ask();
+  expect(asked.map((a) => a.model)).toEqual([gemini]);
+});
+it('moves on when a model is over its limit or out of credit, and gives each host only its own key', async () => {
+  hosts({ [gemini]: 429, [deepseek]: 402 });
+  expect((await ask()).text).toBe('hello');
+  expect(asked).toEqual([
+    { model: gemini, url: 'generativelanguage.googleapis.com', key: 'Bearer g' },
+    { model: deepseek, url: 'openrouter.ai', key: 'Bearer o' },
+    { model: nemotron, url: 'openrouter.ai', key: 'Bearer o' },
+  ]);
+});
+it('gives up at once when all of them are used up', async () => {
+  hosts({ [gemini]: 429, [deepseek]: 402, [nemotron]: 429 });
+  const error = await generateText({ model: genieModel(), prompt: 'hi' }).catch((e) => e);
+  expect(APICallError.isInstance(error) && error.statusCode).toBe(402);
+  expect(asked).toHaveLength(3);
+});
+it('skips models without a key', async () => {
+  vi.stubEnv('GEMINI_API_KEY', '');
+  hosts({});
+  await ask();
+  expect(asked.map((a) => a.model)).toEqual([deepseek]);
+});
+it('never swaps the model an eval asked for', async () => {
+  hosts({ [gemini]: 429 });
+  await expect(ask(gemini)).rejects.toThrow('used up');
+  expect(asked.map((a) => a.model)).toEqual([gemini]);
 });

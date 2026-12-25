@@ -6,6 +6,20 @@ import { listOrders } from '../lib/orders';
 import type { User } from '../lib/types';
 import { createUser, profileSchema } from '../lib/users';
 
+/**
+ * Free models allow only so many calls a minute. This waits before a turn until a whole turn fits,
+ * so the wait is never counted as reply time.
+ */
+export const pace = { callsPerMinute: Infinity, recent: [] as number[] };
+const CALLS_IN_A_TURN = 5;
+async function waitForRoom() {
+  for (;;) {
+    pace.recent = pace.recent.filter((time) => time > Date.now() - 61_000);
+    if (pace.recent.length + CALLS_IN_A_TURN <= pace.callsPerMinute) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 /** A chat between a scripted customer and the real agent, with counters for the report. */
 export class Conversation {
   messages: UIMessage[] = [];
@@ -19,6 +33,7 @@ export class Conversation {
 
   async say(text: string): Promise<string> {
     this.messages.push({ id: `u${this.messages.length}`, role: 'user', parts: [{ type: 'text', text }] });
+    await waitForRoom();
     const started = performance.now();
     const result = await runGenie({ user: this.user, messages: this.messages, model: this.model });
     let reply: UIMessage | undefined;
@@ -27,6 +42,7 @@ export class Conversation {
     for await (const partial of readUIMessageStream({ stream: toUIMessageStream({ stream: result.stream, onError }) })) reply = partial;
     if (failure) throw new Error(failure);
     const [steps, usage] = [await result.steps, await result.totalUsage];
+    pace.recent.push(...steps.map(() => Date.now()));
     if (!reply) throw new Error('The model returned nothing');
     this.messages.push({ ...reply, id: `a${this.messages.length}` });
     this.stats.turnMs.push(performance.now() - started);

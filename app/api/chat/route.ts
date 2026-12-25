@@ -22,15 +22,14 @@ export const POST = route(async (request) => {
   );
   if (count >= TURNS_PER_HOUR) throw new AppError('SLOW_DOWN', 'That is a lot of messages. Please try again in a while.', 429);
 
-  const { model } = genieModel({ freeFallback: true });
-  const result = await runGenie({ user, messages, model, abortSignal: request.signal });
+  const result = await runGenie({ user, messages, model: genieModel(), abortSignal: request.signal });
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
       originalMessages: messages,
       messageMetadata: ({ part }) => (part.type === 'finish' ? { tokens: part.totalUsage.totalTokens } : undefined),
       onError: (error) => APICallError.isInstance(error) && error.statusCode === 402
-        ? 'Genie has no AI credit left right now, so the chat is paused. Your cart is safe. Please come back later.'
+        ? 'Genie has too many orders to handle right now. Your cart is safe. Please try again in a minute.'
         : 'Genie could not answer just now. Please try again.',
     }),
   });
