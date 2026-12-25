@@ -87,5 +87,6 @@ erDiagram
 | Friends can add dishes but not remove them | A name is not a login, so we cannot tell whose dish is whose | A mistake has to be fixed by the host |
 | A user's position is the middle of their city | There is no map or geocoder | Delivery times are the same across a city |
 | Travel = straight line × 1.3 at 25 km/h | Simple and explainable | Ignores traffic |
+| A model's reply is passed on only when it is complete | Hosts sometimes stop halfway. Now it is asked again, and nobody sees half a sentence | About 0.1 s before the first word on Gemini, more on slower models |
 | Yes is recognised by a word list, not a model | Predictable, testable, cannot be talked round | An unusual yes gets asked again |
 | Bearer tokens instead of OAuth | The contest needs tokens it can create itself | Claude Desktop needs the `mcp-remote` bridge |

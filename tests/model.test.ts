@@ -1,5 +1,5 @@
-import { APICallError, generateText } from 'ai';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { APICallError, generateText, streamText } from 'ai';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { choices, genieModel } from '@/lib/agent/model';
 
 const [gemini, deepseek, nemotron] = choices().map((choice) => choice.model);
@@ -54,4 +54,26 @@ it('never swaps the model an eval asked for', async () => {
   hosts({ [gemini]: 429 });
   await expect(ask(gemini)).rejects.toThrow('used up');
   expect(asked.map((a) => a.model)).toEqual([gemini]);
+});
+
+describe('a reply that stops halfway', () => {
+  const chunk = (content: string, finish_reason: string | null) => `data: ${JSON.stringify({ id: '1', created: 1, model: gemini, choices: [{ index: 0, delta: { content }, finish_reason }] })}\n\n`;
+  const answers = (...bodies: string[]) => vi.stubGlobal('fetch', async () => {
+    asked.push({ model: gemini, url: '', key: '' });
+    return new Response(bodies[asked.length - 1], { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  it('is asked again before the user sees any of it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 500 });
+    answers(chunk('I have switched to', null), chunk('Shall I ', null) + chunk('order it?', 'stop') + 'data: [DONE]\n\n');
+    expect(await streamText({ model: genieModel(), prompt: 'hi' }).text).toBe('Shall I order it?');
+    expect(asked).toHaveLength(2);
+    vi.useRealTimers();
+  });
+  it('ends in an error, not in half a sentence, when it keeps happening', async () => {
+    answers(chunk('I have', null));
+    const parts: string[] = [];
+    for await (const part of streamText({ model: genieModel(), prompt: 'hi', maxRetries: 0, onError: () => {} }).stream) parts.push(part.type);
+    expect(parts).toContain('error');
+    expect(parts).not.toContain('text-delta');
+  });
 });

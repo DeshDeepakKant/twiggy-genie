@@ -44,6 +44,23 @@ const askInTurn = (models: Choice[]): typeof fetch => async (_url, init) => {
 };
 
 /**
+ * Now and then a host stops halfway through a reply, which then has no finish reason. That becomes a
+ * 503, which the AI SDK repeats up to twice, so the user never sees half a sentence. Repeating is safe:
+ * tools run only after a whole reply. Waiting for the end costs about 0.1 seconds on Gemini.
+ */
+const onlyWholeReplies = (ask: typeof fetch): typeof fetch => async (url, init) => {
+  const response = await ask(url, init);
+  if (!response.ok) return response;
+  const body = await response.text().catch((error) => {
+    if (init?.signal?.aborted) throw error; // the user left, so nobody needs another try
+    return '';
+  });
+  if (/"finish_reason":\s*"/.test(body)) return new Response(body, { headers: { 'Content-Type': response.headers.get('content-type') ?? '' } });
+  console.warn('A reply was cut off, asking again');
+  return Response.json({ error: { message: 'The reply was cut off' } }, { status: 503 });
+};
+
+/**
  * The chat passes nothing and gets every model that has a key. The evals name one model and get
  * only that one, or they would report one model's results as another's.
  */
@@ -54,7 +71,7 @@ export function genieModel(only?: string): LanguageModel {
     name: 'llm',
     baseURL: models[0].url,
     includeUsage: true,
-    fetch: only ? undefined : askInTurn(models),
+    fetch: onlyWholeReplies(only ? (url, init) => fetch(url, init) : askInTurn(models)),
     apiKey: models[0].key,
     transformRequestBody: (body) => ({ ...body, ...(only ? models[0].extras : undefined) }),
   });

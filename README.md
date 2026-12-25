@@ -81,7 +81,7 @@ For your own account, use **Settings → Create token**. Then:
 | M4 | Genie agent | Done. Ordering, "make it two" and "yes" also checked in a browser on the live chat page. |
 | M5 | Guardrails in code | Done |
 | M6 | Evals | Done. The scenarios need one more run on the latest version, see below. |
-| G1 | Streaming with a tool trace | Done |
+| G1 | Streaming with a tool trace | Done. Each step appears as it happens. The reply text follows once it is complete, see ARCHITECTURE.md. |
 | G2 | Preference memory | Done: "my usual" comes from past orders |
 | G3 | Live tracking in the chat | Done, with server-sent events |
 | Bonus | Group orders by share link | Done. Checked on the live site with two browsers. |
@@ -128,6 +128,7 @@ The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in
 | "Kuch teekha khilao" ended in a question. Genie had searched for a dish called "teekha", and nobody sells one. | Search takes taste words out of the query and turns "spicy" into a filter. |
 | "Order a dosa under 200" got gulab jamun. A restaurant called Dosa Junction sells only desserts, and search counted its name as a match. In the whole dataset 20 of 26 "dosa under 200" results were not dosas. The evals missed it. We found it by using the live site. | A restaurant's name counts only when the user names the place. Search also returns `outside_limits`, so Genie can say that a dosa costs more than ₹200 instead of that nobody sells one. |
 | A friend added a dish after the preview, then the user said "yes". No order was placed, which is right, but Genie said "I've placed your order". The evals missed it, because they only looked at the database. We found it on the live site. | `lib/agent/consent.ts` now tells a "yes" to an outdated preview apart from no yes at all. Genie is told that nothing was ordered, loses `place_order` for that turn, and shows the new total. The evals fail any reply that claims an order the database does not have, and a new scenario repeats this case. |
+| Gemini stopped halfway through a reply on the live site. The cart and preview were right, but the user saw half a sentence and an error. | `lib/agent/model.ts` waits for the whole reply and asks again if it was cut off. This is safe to repeat, because tools run only after a whole reply. |
 
 `evals/judge.ts` scores each task from the raw dataset and never calls the app's own guardrails, so a bug there cannot hide itself. Five sample intents cannot be met with this data: nobody sells biryani in Pune or Delhi, or desserts in Mumbai or Hyderabad. For those, the agent passes only if it says so.
 
