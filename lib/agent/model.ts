@@ -88,6 +88,41 @@ const onlyWholeReplies = (ask: typeof fetch): typeof fetch => async (url, init) 
   return Response.json({ error: { message: 'The reply was cut off' } }, { status: 503 });
 };
 
+interface ChatMessage { role: string; content: string }
+
+/** The total in a preview_order result. Other tools have no "cart" field, and a failed tool returns plain text. */
+function previewTotal({ role, content }: ChatMessage): number | undefined {
+  try {
+    return role === 'tool' ? JSON.parse(content).structuredContent?.cart?.total : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The total of the newest preview made since the user last spoke, if there is one. */
+const totalJustPreviewed = (messages: ChatMessage[]) =>
+  messages.slice(messages.findLastIndex((message) => message.role === 'user')).map(previewTotal).findLast(Boolean);
+
+/** The words in a streamed reply. Empty when the model only calls tools. */
+const wordsOf = (body: string) =>
+  body.split('\n').filter((line) => line.startsWith('data: {')).map((line) => JSON.parse(line.slice(6)).choices?.[0]?.delta?.content ?? '').join('');
+
+/**
+ * Models sometimes misread a number. After a preview, a reply without its total is asked for once
+ * more before the user sees it. The second one passes either way, because the preview card is made
+ * by code and always shows the right total.
+ */
+const onlyRightTotals = (ask: typeof fetch): typeof fetch => async (url, init) => {
+  const response = await ask(url, init);
+  const total = totalJustPreviewed(JSON.parse(String(init?.body)).messages);
+  if (!response.ok || !total) return response;
+  const body = await response.text();
+  const words = wordsOf(body);
+  if (!words.trim() || new RegExp(`\\b${total}\\b`).test(words.replaceAll(',', ''))) return new Response(body, { headers: response.headers });
+  console.warn('A reply did not name the right total, asking again');
+  return ask(url, init);
+};
+
 /**
  * The chat passes nothing and gets every model that has a key. The evals name one model and get
  * only that one, or they would report one model's results as another's.
@@ -99,7 +134,7 @@ export function genieModel(only?: string): LanguageModel {
     name: 'llm',
     baseURL: models[0].url,
     includeUsage: true,
-    fetch: onlyWholeReplies(only ? (url, init) => fetch(url, init) : askInTurn(takeTurns(models))),
+    fetch: onlyRightTotals(onlyWholeReplies(only ? (url, init) => fetch(url, init) : askInTurn(takeTurns(models)))),
     apiKey: models[0].key,
     transformRequestBody: (body) => ({ ...body, ...(only ? models[0].extras : undefined) }),
   });

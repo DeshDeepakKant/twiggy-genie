@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
 import { expect, it } from 'vitest';
-import { statedLimit } from '@/lib/agent/limits';
+import { limitToUse, statedLimit } from '@/lib/agent/limits';
 
 const user = (text: string): UIMessage => ({ id: text, role: 'user', parts: [{ type: 'text', text }] });
 const ordered: UIMessage = {
@@ -18,3 +18,9 @@ it('keeps the limit in later messages until the user gives a new one', () => {
   expect(statedLimit([user('dessert under 150'), user('ok, up to 300')])).toBe(300);
 });
 it('forgets it after an order', () => expect(statedLimit([user('dessert under 150'), ordered, user('now a biryani')])).toBeNull());
+
+it.each([
+  ['make it two', 500, undefined], // the model took it from the profile
+  ['stay within my usual budget', 500, 500], ['500 rupees and no more', 500, 500], ['under three hundred', 300, 300],
+  ['a dessert under 150', 500, 150], ['a dessert', undefined, undefined],
+])('with a usual budget of 500, "%s" and %s from the model gives %s', (text, fromModel, limit) => expect(limitToUse([user(text)], 500, fromModel)).toBe(limit));

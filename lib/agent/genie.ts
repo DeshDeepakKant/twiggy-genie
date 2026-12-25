@@ -5,7 +5,7 @@ import { openCuisines } from '../catalogue';
 import { buildMcpServer } from '../mcp/server';
 import type { User } from '../types';
 import { readAnswer } from './consent';
-import { statedLimit } from './limits';
+import { limitToUse } from './limits';
 import { usuals } from './memory';
 import { systemPrompt } from './prompt';
 
@@ -31,12 +31,17 @@ async function connectTools(user: User) {
 type Execute = NonNullable<ToolSet[string]['execute']>;
 const wrap = (tool: ToolSet[string], execute: (original: Execute) => Execute) => ({ ...tool, execute: execute(tool.execute!) }) as ToolSet[string];
 
+interface Edit { dish_id: string; quantity?: number; mode?: 'add' | 'set'; start_new_cart?: boolean; max_total?: number }
+
 /**
- * Two rules that depend on what the user said, so the MCP server cannot check them itself:
- * place_order runs only for the preview they just agreed to, and add_to_cart always carries
- * the price limit they stated, even when the model leaves it out or raises it.
+ * Three rules that depend on what the user said, so the MCP server cannot check them itself:
+ * - place_order runs only for the preview they just agreed to.
+ * - add_to_cart always carries the price limit they stated, even when the model leaves it out or raises it,
+ *   and never one that the model took from their profile.
+ * - One message adds a dish once. Models sometimes repeat a call, and the user would pay for two.
  */
-function holdToUsersWords(tools: ToolSet, approvedId: string | null, limit: number | null): ToolSet {
+function holdToUsersWords(tools: ToolSet, approvedId: string | null, limit: (fromModel?: number) => number | undefined): ToolSet {
+  const added = new Map<string, unknown>(); // this message's adds and their results
   return {
     ...tools,
     place_order: wrap(tools.place_order, (original) => (input: { confirmation_id?: string }, options) => {
@@ -44,8 +49,18 @@ function holdToUsersWords(tools: ToolSet, approvedId: string | null, limit: numb
       const error = { code: 'WAITING_FOR_YES', message: 'Nothing was ordered. The user has not answered this preview yet. Show it and wait for their answer.' };
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error }) }] };
     }),
-    add_to_cart: wrap(tools.add_to_cart, (original) => (input: { max_total?: number }, options) =>
-      original(limit ? { ...input, max_total: limit } : input, options)),
+    add_to_cart: wrap(tools.add_to_cart, (original) => async (input: Edit, options) => {
+      const edit = { ...input, max_total: limit(input.max_total) };
+      if (input.mode === 'set' || input.start_new_cart) added.clear(); // may take out what was added before
+      if (input.mode === 'set') return original(edit, options);
+
+      const key = `${input.quantity ?? 1} x ${input.dish_id}`;
+      if (added.has(key)) return added.get(key);
+      const result = original(edit, options);
+      added.set(key, result);
+      if (((await result) as { isError?: boolean }).isError) added.delete(key); // refused, so it may be tried again
+      return result;
+    }),
   };
 }
 
@@ -55,7 +70,7 @@ export async function runGenie(options: { user: User; messages: UIMessage[]; mod
   // Decided before the model runs, so a preview made during this turn can never count as approved.
   const { approvedId, outdated } = await readAnswer(user, messages);
   const [{ tools: mcpTools, close }, usual, cuisines] = await Promise.all([connectTools(user), usuals(user), openCuisines(user.city)]);
-  const tools = holdToUsersWords(mcpTools, approvedId, statedLimit(messages));
+  const tools = holdToUsersWords(mcpTools, approvedId, (fromModel) => limitToUse(messages, user.default_budget, fromModel));
 
   return streamText({
     model,

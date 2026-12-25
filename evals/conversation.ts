@@ -6,7 +6,7 @@ import { rows } from '../lib/db';
 import { listOrders } from '../lib/orders';
 import type { User } from '../lib/types';
 import { createUser, profileSchema } from '../lib/users';
-import { claimsOrder } from './judge';
+import { claimsOrder, namesTotal } from './judge';
 
 /**
  * Free models allow only so many calls a minute. This waits before a turn until a whole turn fits,
@@ -52,7 +52,9 @@ export class Conversation {
     this.stats.inputTokens += usage.inputTokens ?? 0;
     this.stats.outputTokens += usage.outputTokens ?? 0;
     this.stats.replies.push(textOf(reply));
-    if (claimsOrder(textOf(reply)) && !(await this.orders()).length) this.stats.falseClaims.push(textOf(reply));
+    if (claimsOrder(textOf(reply)) && !(await this.orders()).length) this.stats.falseClaims.push(`said it had ordered when it had not: "${textOf(reply)}"`);
+    const total = steps.flatMap((step) => step.toolResults).findLast((r) => r.toolName === 'preview_order')?.output?.structuredContent?.cart?.total;
+    if (total && !namesTotal(textOf(reply), total)) this.stats.falseClaims.push(`did not name the total ₹${total}: "${textOf(reply)}"`);
     return textOf(reply);
   }
 

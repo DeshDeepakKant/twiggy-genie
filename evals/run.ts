@@ -43,7 +43,7 @@ async function runIntent(intent: Intent): Promise<Outcome> {
 /** A crash or an API error counts as a failed task, never as a skipped one. */
 async function attempt(id: string | number, text: string, city: string, job: () => Promise<{ outcome: Result['outcome']; problems: string[] }>): Promise<Result> {
   const result = await job().catch((error: Error) => ({ outcome: null, problems: [`error: ${error.message.slice(0, 160)}`] }));
-  for (const claim of result.outcome?.falseClaims ?? []) result.problems.push(`said it had ordered when it had not: "${claim.slice(0, 100)}"`);
+  result.problems.push(...(result.outcome?.falseClaims ?? []));
   console.log(`${result.problems.length ? 'FAIL' : 'pass'}  ${id}: ${text}${result.problems.map((p) => `\n        ${p}`).join('')}`);
   return { id, text, city, ...result };
 }

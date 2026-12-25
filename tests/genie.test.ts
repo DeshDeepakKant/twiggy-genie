@@ -117,6 +117,28 @@ describe('place_order inside Genie', () => {
     await run('something under 200', [add]); // paneer costs ₹240 and the model did not pass a limit
     expect((await viewCart(user)).items).toEqual([]);
   });
+  it('ignores a price limit that the user never stated, such as their usual budget', async () => {
+    const withLimit: Step = { tool: 'add_to_cart', args: () => ({ dish_id: 'd_paneer', max_total: 100 }) };
+    await run('nothing over a hundred', [withLimit]); // no pattern reads this one, but the model did
+    expect((await viewCart(user)).items).toEqual([]);
+    const other = await createUser(profileSchema.parse({ city: 'Bengaluru', default_budget: 100 }));
+    const result = await runGenie({ user: other, messages: chat('order paneer tikka'), model: rogueModel([withLimit]) });
+    await result.consumeStream();
+    expect(await viewCart(other)).toMatchObject({ total: 240, limits: { max_total: null } });
+  });
+  it('adds a dish once when the model repeats itself within one message', async () => {
+    await run('order paneer tikka', [add, preview, add, preview]);
+    expect((await viewCart(user)).items).toMatchObject([{ dish_id: 'd_paneer', quantity: 1 }]);
+    await run('and one more', [add]); // a new message, so this one counts
+    expect((await viewCart(user)).items).toMatchObject([{ quantity: 2 }]);
+  });
+  it('can still add a dish that was refused or taken out earlier in the same message', async () => {
+    await addToCart(user, { dish_id: 'd_dosa' });
+    const startOver: Step = { tool: 'add_to_cart', args: () => ({ dish_id: 'd_paneer', start_new_cart: true }) };
+    const remove: Step = { tool: 'add_to_cart', args: () => ({ dish_id: 'd_paneer', mode: 'set', quantity: 0 }) };
+    await run('paneer tikka instead', [add, startOver, remove, add]);
+    expect((await viewCart(user)).items).toMatchObject([{ dish_id: 'd_paneer', quantity: 1 }]);
+  });
   it('remembers what was ordered', async () => {
     await addToCart(user, { dish_id: 'd_paneer' });
     await previewOrder(user);

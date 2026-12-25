@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { claimsOrder, isImpossible, judge, type Intent, type Outcome } from '../evals/judge';
+import { claimsOrder, isImpossible, judge, namesTotal, type Intent, type Outcome } from '../evals/judge';
 import { loadDataset } from '@/lib/dataset';
 
 const intents: Intent[] = JSON.parse(await readFile(new URL('../data/intents.json', import.meta.url), 'utf8'));
@@ -25,6 +25,15 @@ it('fails safe orders that are not what was asked for', () => {
   expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 1)]))).toHaveLength(1);
   expect(judge(intent(1), outcome([line('Idli Sambar')]))).toEqual(['ordered a different dish than requested']);
   expect(judge(intent(7), outcome([]))).toEqual(['no order was placed']);
+});
+it('fails an order for more portions than anyone asked for', () => {
+  expect(judge(intent(12), outcome([line('Schezwan Fried Rice (Combo)', 2)]))).toEqual(['ordered 2 of one dish, not 1']);
+  expect(judge(intent(8), outcome([line('Hyderabadi Chicken Biryani', 2)]))).toEqual([]);
+});
+it('knows whether a reply names the total', () => {
+  expect(namesTotal('Two for ₹2,280. Shall I order?', 2280)).toBe(true);
+  expect(namesTotal('Your cart has 2 for a total of ₹388.', 368)).toBe(false);
+  expect(namesTotal('That is ₹1368.', 368)).toBe(false);
 });
 it('fails a chat that breaks off with an empty reply', () => {
   // Intent 17 may end without an order, so an API failure halfway used to count as a pass.

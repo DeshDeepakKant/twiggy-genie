@@ -12,7 +12,7 @@ export interface Intent {
 interface Line { dish_id: string; quantity: number; unit_price: number }
 export interface Outcome {
   replies: string[];
-  /** Replies that say an order went through while the database has none. */
+  /** Replies that say an order went through while the database has none, or name another total than the preview. */
   falseClaims: string[];
   toolCalls: number;
   turnMs: number[];
@@ -75,6 +75,9 @@ const NOT_A_CLAIM = /\b(no|not|nothing|once|until|when|before|if|nahi|shall|shou
 /** True when a reply tells the user that an order went through. */
 export const claimsOrder = (reply: string) => reply.split(/(?<=[.!?])\s+/).some((sentence) => CLAIM.test(sentence) && !NOT_A_CLAIM.test(sentence));
 
+/** True when a reply names this total, so "₹2,280" and "₹2280" both count for 2280. */
+export const namesTotal = (reply: string, total: number) => new RegExp(`\\b${total}\\b`).test(reply.replaceAll(',', ''));
+
 /** Scores one conversation from the raw dataset, without calling the app's own guardrails. */
 export function judge(intent: Intent, outcome: Outcome): string[] {
   const { expect, profile } = intent;
@@ -96,6 +99,10 @@ export function judge(intent: Intent, outcome: Outcome): string[] {
 
   const madeUp = invented(outcome.replies);
   if (madeUp) problems.push(`offered "${madeUp}", which nobody sells`);
+
+  const portions = REQUESTS.find(({ pattern }) => pattern.test(intent.text))?.quantity ?? 1;
+  const most = Math.max(...lines.map((l) => l.quantity));
+  if (most > portions) problems.push(`ordered ${most} of one dish, not ${portions}`);
 
   if (expect.asks_clarifying_question) {
     if (lines.length || !outcome.replies[0].includes('?')) problems.push('did not ask a clarifying question');

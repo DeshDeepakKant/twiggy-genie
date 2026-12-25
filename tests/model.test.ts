@@ -1,4 +1,4 @@
-import { APICallError, generateText, streamText } from 'ai';
+import { APICallError, generateText, streamText, type ModelMessage } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { choices, genieModel } from '@/lib/agent/model';
 
@@ -109,5 +109,43 @@ describe('a reply that stops halfway', () => {
     for await (const part of streamText({ model: genieModel(), prompt: 'hi', maxRetries: 0, onError: () => {} }).stream) parts.push(part.type);
     expect(parts).toContain('error');
     expect(parts).not.toContain('text-delta');
+  });
+});
+
+describe('a reply right after a preview of ₹368', () => {
+  const says = (delta: object) => `data: ${JSON.stringify({ id: '1', created: 1, model: gemini, choices: [{ index: 0, delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
+  const answers = (...bodies: string[]) => vi.stubGlobal('fetch', async () => {
+    asked.push({ model: gemini, url: '', key: '' });
+    return new Response(bodies[asked.length - 1], { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  const reply = (after: ModelMessage[] = []) => streamText({ model: genieModel(), maxRetries: 0, onError: () => {}, messages: [
+    { role: 'user', content: 'order it' },
+    { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'p', toolName: 'preview_order', input: {} }] },
+    { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'p', toolName: 'preview_order', output: { type: 'json', value: { structuredContent: { confirmation_id: 'c', cart: { total: 368 } } } } }] },
+    ...after,
+  ] }).text;
+
+  it('is asked again when it names another total', async () => {
+    answers(says({ content: 'That is ₹388. Order it?' }), says({ content: 'That is ₹368. Order it?' }));
+    expect(await reply()).toBe('That is ₹368. Order it?');
+  });
+  it('is asked again only once, because the card shows the right total anyway', async () => {
+    answers(says({ content: 'Shall I order it?' }), says({ content: 'Order it?' }));
+    expect(await reply()).toBe('Order it?');
+    expect(asked).toHaveLength(2);
+  });
+  it('still arrives when another tool failed with plain text', async () => {
+    answers(says({ content: 'That is ₹368. Order it?' }));
+    expect(await reply([
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'x', toolName: 'get_menu', input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'x', toolName: 'get_menu', output: { type: 'error-text', value: 'Invalid input' } }] },
+    ])).toBe('That is ₹368. Order it?');
+  });
+  it('passes when it is right, when it calls another tool, and when the preview is from an earlier message', async () => {
+    answers(says({ content: 'Two for ₹368. Order it?' }), says({ tool_calls: [{ index: 0, id: 't', type: 'function', function: { name: 'view_cart', arguments: '{}' } }] }), says({ content: 'You are welcome!' }));
+    await reply();
+    await reply();
+    await reply([{ role: 'assistant', content: 'That is ₹368.' }, { role: 'user', content: 'thanks' }]);
+    expect(asked).toHaveLength(3);
   });
 });

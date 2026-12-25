@@ -1,15 +1,14 @@
-Model `deepseek/deepseek-v4.1-flash`, 2026-12-22.
+Model `gemini-3.5-flash-lite`, 2026-12-26.
 
 | Measure | Sample intents | Our multi-turn scenarios |
 | --- | --- | --- |
-| Tasks passed | 38 of 40 | 10 of 10 |
+| Tasks passed | 39 of 40 | 11 of 11 |
 | Constraint violations | 0 | counted as failures |
-| Tool calls per task | 3.5 | 4.6 |
-| Reply time, median and 95th percentile | 1.7 s, 3.6 s | 1.9 s, 3.9 s |
-| Tokens per task, in and out | 24388, 337 | 27606, 388 |
-| Cost per task, at most | $0.0077 | $0.0087 |
+| Tool calls per task | 4.2 | 4.8 |
+| Reply time, median and 95th percentile | 1.6 s, 4.1 s | 2.1 s, 2.8 s |
+| Tokens per task, in and out | 23805, 178 | 26023, 185 |
+| Cost per task, at most | $0.0076 | $0.0083 |
 
 Failures:
 
-- 26 (Mumbai) "egg fried rice please": offered "veg fried rice", which nobody sells
-- 33 (Delhi) "egg fried rice please": offered "veg fried rice", which nobody sells
+- 12 (Chennai) "egg fried rice please": ordered 2 of one dish, not 1; did not name the total ₹368: "Nothing is ordered yet because the cart changed. Your cart now has 2 Schezwan Fried Rice (Combo) for a total of ₹388. Shall I place the order?"
