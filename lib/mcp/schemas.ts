@@ -40,6 +40,8 @@ export const searchOutput = {
     restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), is_open: z.boolean(),
     open_hours: z.string(), travel_minutes: z.number(), dishes: z.array(dish),
   })),
+  outside_limits: z.object({ name: z.string(), restaurant_name: z.string(), price: z.number(), eta_minutes: z.number(), spice_level: z.number() }).nullable()
+    .describe('When not null, the dish asked for is sold and safe, but only outside the price, time or spice limit. This is the closest one. Say so. Do not say it is not sold.'),
   alternatives: z.array(dish.extend({ restaurant_id: z.string(), restaurant_name: z.string(), cuisine: z.string() }))
     .describe('Only when nothing matched: the closest safe dishes really on sale within the same limits. Suggest these by name. Ask before adding one.'),
 };

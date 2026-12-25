@@ -44,6 +44,24 @@ describe('search', () => {
     const { alternatives } = await call('search_restaurants', { query: 'egg curry', max_price: 200 });
     expect(alternatives.map((d: any) => d.dish_id).sort()).toEqual(['d_dal', 'd_dosa', 'd_peanut']); // safe, open and within the price
   });
+  it('is not fooled by a restaurant named after food it does not sell', async () => {
+    const { call } = await session({ city: 'Mumbai' });
+    const names = async (query: string) => (await call('search_restaurants', { query })).restaurants.map((r: any) => r.name);
+    expect(await names('paneer')).toEqual(['Mumbai Tadka']);
+    expect(await names('Paneer Junction')).toEqual(['Paneer Junction']); // still found when it is what they asked for
+    expect(await names('something sweet')).toEqual(['Paneer Junction']);
+  });
+  it('says when a dish is sold but over the limit', async () => {
+    const { call } = await session({ city: 'Mumbai' });
+    const { exact_match, restaurants, outside_limits, alternatives } = await call('search_restaurants', { query: 'paneer', max_price: 100 });
+    expect({ exact_match, restaurants }).toEqual({ exact_match: false, restaurants: [] });
+    expect(outside_limits).toMatchObject({ name: 'Paneer Bhurji', price: 200 });
+    expect(outside_limits).not.toHaveProperty('dish_id'); // it can be mentioned, not ordered
+    expect(alternatives.map((d: any) => d.name)).toEqual(['Gulab Jamun']);
+    expect((await call('search_restaurants', { query: 'paneer' })).outside_limits).toBeNull();
+    const allergic = await session({ city: 'Mumbai', allergens: ['dairy'] });
+    expect((await allergic.call('search_restaurants', { query: 'paneer', max_price: 100 })).outside_limits).toBeNull();
+  });
   it('treats taste words in the query as filters, not as dish names', async () => {
     const { call } = await session({ diet: 'veg' });
     const dishes = async (query: string) => {

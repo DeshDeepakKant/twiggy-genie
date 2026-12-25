@@ -126,6 +126,7 @@ The API credit ran out during run 3. Nine scenarios got no answer. The tenth, in
 | "Swap the paneer for something less spicy" gave a milder size of the same Kadai Paneer. | The cart refuses a swap to another size of the same dish and tells the model what to do. Passed 6 of 6 repeats. |
 | Told of an egg allergy, Genie answered without searching and guessed at "veg fried rice". | The prompt now says to search even when a dish is ruled out. Passed 24 of 24 repeats. |
 | "Kuch teekha khilao" ended in a question. Genie had searched for a dish called "teekha", and nobody sells one. | Search takes taste words out of the query and turns "spicy" into a filter. |
+| "Order a dosa under 200" got gulab jamun. A restaurant called Dosa Junction sells only desserts, and search counted its name as a match. In the whole dataset 20 of 26 "dosa under 200" results were not dosas. The evals missed it. We found it by using the live site. | A restaurant's name counts only when the user names the place. Search also returns `outside_limits`, so Genie can say that a dosa costs more than ₹200 instead of that nobody sells one. |
 
 `evals/judge.ts` scores each task from the raw dataset and never calls the app's own guardrails, so a bug there cannot hide itself. Five sample intents cannot be met with this data: nobody sells biryani in Pune or Delhi, or desserts in Mumbai or Hyderabad. For those, the agent passes only if it says so.
 
