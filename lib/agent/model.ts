@@ -12,7 +12,10 @@ const fetchWithFreeFallback: typeof fetch = async (url, init) => {
   const response = await fetch(url, init);
   if (response.status !== 402) return response;
   console.warn(`No API credit left, so ${FREE_MODEL} answers`);
-  return fetch(url, { ...init, body: JSON.stringify({ ...JSON.parse(String(init?.body)), model: FREE_MODEL }) });
+  const free = await fetch(url, { ...init, body: JSON.stringify({ ...JSON.parse(String(init?.body)), model: FREE_MODEL }) });
+  // Today's free calls are used up too. The AI SDK retries a 429 for half a minute, but never a 402.
+  const usedUp = free.status === 429 && (await free.clone().text()).includes('per-day');
+  return usedUp ? response : free;
 };
 
 /**

@@ -89,7 +89,7 @@ For your own account, use **Settings → Create token**. Then:
 
 ## When the API credit runs out
 
-The live chat then switches to a free model (`LLM_FREE_MODEL`), because an empty account would otherwise mean no chat at all. It is slower and allows about 50 calls a day, which is roughly 5 to 8 orders. Free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals never switch: with no credit they fail, so the numbers below are only ever from the model they name.
+The live chat then switches to a free model (`LLM_FREE_MODEL`), because an empty account would otherwise mean no chat at all. It is slower and allows about 50 calls a day, which is roughly 5 to 8 orders. After that the chat says it is paused, while the MCP server and the cart keep working. It is also weaker: in one live test it asked before adding a dish, where DeepSeek acts. Free hosts may keep what they are sent, and Genie sends the diet, allergies, city and chat. The evals never switch: with no credit they fail, so the numbers below are only ever from the model they name.
 
 ## Eval results
 

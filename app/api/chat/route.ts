@@ -1,4 +1,4 @@
-import { createUIMessageStreamResponse, toUIMessageStream, validateUIMessages } from 'ai';
+import { APICallError, createUIMessageStreamResponse, toUIMessageStream, validateUIMessages } from 'ai';
 import { z } from 'zod';
 import { genieModel } from '@/lib/agent/model';
 import { runGenie } from '@/lib/agent/genie';
@@ -29,7 +29,9 @@ export const POST = route(async (request) => {
       stream: result.stream,
       originalMessages: messages,
       messageMetadata: ({ part }) => (part.type === 'finish' ? { tokens: part.totalUsage.totalTokens } : undefined),
-      onError: () => 'Genie could not answer just now. Please try again.',
+      onError: (error) => APICallError.isInstance(error) && error.statusCode === 402
+        ? 'Genie has no AI credit left right now, so the chat is paused. Your cart is safe. Please come back later.'
+        : 'Genie could not answer just now. Please try again.',
     }),
   });
 });
